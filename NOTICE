@@ -1,0 +1,5 @@
+Dinle Bi’ Sayfa
+EMA Lightning, https://huggingface.co/canberkkkkkk/ema-lightning (Apache-2.0)
+Converted from ema.pt and decoder.pt to three FP32 ONNX graphs with dynamic lengths.
+expm1 is represented as exp(x) - 1. Vocabulary from the same checkpoint.
+Runtime: Microsoft ONNX Runtime Android (MIT), PDFBox-Android (Apache-2.0).
