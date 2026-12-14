@@ -40,3 +40,7 @@ Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıkların
 - Reader.java medya oturumunu, oynatma sırasını ve ön hazırlığı yönetir.
 - MainActivity.java yerel arayüz, dosya seçimi ve sesli notları bağlar.
 - app/src/main/assets içindeki HTML, CSS ve JavaScript yalnızca uygulama içindeki kaynakları kullanır.
+
+## Cihaz notu
+
+UNIWA W888 / Android 11 üzerinde zorla durdurmanın hemen ardından Android System WebView ilk denemede başlamayabiliyor. Bu durumda uygulama küçük bir yerel kitaplık açar. Ana ekrana dönüp uygulamayı simgesinden yeniden açtığında tam görünüm tekrar denenir. Normal arka plan oynatması için uygulamayı zorla durdurma.
