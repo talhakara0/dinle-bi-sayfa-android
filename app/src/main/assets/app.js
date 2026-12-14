@@ -207,3 +207,34 @@ function action(k,v){
 let startY
 document.addEventListener('touchstart',e=>{startY=e.target.closest('.player')&&!e.target.closest('input')?e.touches[0].clientY:null},{passive:true})
 document.addEventListener('touchend',e=>{if(!modal&&startY!==null&&startY-e.changedTouches[0].clientY>70)chapters();startY=null},{passive:true})
+function noteAction(k,v){
+ if(k==='note'){
+ if(current())N.control('pause',0)
+ return show('note','Ayraç ve not','<div class="col"><p>'+esc(lines[book.i].s)+'</p><textarea id="memo" placeholder="İsteğe bağlı not"></textarea>'+btn('mark','Ayracı kaydet','primary')+btn('record',ico('mic')+'Sesli not kaydet')+'</div>')
+ }
+ if(k==='mark'){N.mark(book.id,book.i,book.ms,$('#memo').value.trim()||lines[book.i].s);closeSheet();toast('Ayraç kaydedildi')}
+ if(k==='record')N.voice(book.id,book.i,book.ms)
+ const m=db.notes[+v]
+ if(k==='restore'){openBook(m.id);jump(m.i,m.ms)}
+ if(k==='listen')N.listen(m.id,m.file)
+ if(k==='remove'){N.removeNote(+v);navigate('notes')}
+ if(k==='goal'){db.goal=+v;prefs();render()}
+}
+function recordState(on){
+ recording=on
+ if(on)show('record','Ses kaydı',btn('record',ico('square')+'Durdur ve kaydet','primary'))
+ else{closeSheet();refresh()}
+}
+function notes(){
+ return '<header><h1>Ayraçlar</h1></header>'+(db.notes.length?db.notes.map((m,i)=>'<div class="option row">'+btn('restore:'+i,'<div class="flex">'+esc(m.text)+'<small>'+esc(find(m.id)?.title)+' · '+new Date(m.date).toLocaleDateString('tr')+'</small></div>','flex')+(m.file?icon('listen:'+i,'play','Notu dinle'):'')+icon('remove:'+i,'trash-2','Ayracı sil')+'</div>').reverse().join(''):empty('Henüz ayraç yok','Dinlediklerini kaydetmek için oynatıcıdaki ayraç simgesine dokun.'))
+}
+function stats(){
+ const date=new Date(),key=()=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('')
+ const today=key(),ms=db.days[today]||0,month=today.slice(0,6)
+ let streak=0;if(!ms)date.setDate(date.getDate()-1)
+ while(db.days[key()]){streak++;date.setDate(date.getDate()-1)}
+ return '<header><h1>İstatistik</h1></header><div class="col"><h2>Bugün '+duration(ms)+'</h2><div><span class="track"><b style="width:'+Math.min(100,ms/(db.goal*600))+'%"></b></span></div><p>Günlük hedef · '+db.goal+' dk</p><div class="tabs">'+[10,15,20,30,45,60].map(x=>btn('goal:'+x,x+' dk',x===db.goal?'on':'')).join('')+'</div><div class="option">Dinleme serisi · '+streak+' gün</div><div class="option">Bu ay biten kitap · '+books.filter(b=>b.finish.startsWith(month)).length+'</div><div class="option">Toplam süre · '+duration(Object.values(db.days).reduce((x,y)=>x+y,0))+'</div></div>'
+}
+refresh();render()
+setInterval(()=>{if(!document.hidden)N.status()},350)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal){refresh();render()}})
