@@ -9,6 +9,7 @@ android {
         versionCode 1
         versionName '0.1.0'
     }
+    sourceSets { main { assets.srcDir "$rootDir/licenses" } }
     androidResources { noCompress += ['onnx'] }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
