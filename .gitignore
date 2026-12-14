@@ -12,3 +12,4 @@ local.properties
 *.m4a
 .env*
 .DS_Store
+/app/src/main/assets/s3/

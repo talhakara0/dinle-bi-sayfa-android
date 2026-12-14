@@ -3,3 +3,8 @@ EMA Lightning, https://huggingface.co/canberkkkkkk/ema-lightning (Apache-2.0)
 Converted from ema.pt and decoder.pt to three FP32 ONNX graphs with dynamic lengths.
 expm1 is represented as exp(x) - 1. Vocabulary from the same checkpoint.
 Runtime: Microsoft ONNX Runtime Android (MIT), PDFBox-Android (Apache-2.0).
+
+Supertone Supertonic 3 (F1, M1, F2, M2), https://huggingface.co/Supertone/supertonic-3
+The unmodified Supertonic model and voice styles are distributed under the
+BigScience Open RAIL-M License. Use and redistribution are subject to that
+license including all use restrictions in Attachment A. See licenses/Supertonic.txt.

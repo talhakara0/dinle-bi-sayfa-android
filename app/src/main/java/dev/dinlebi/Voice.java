@@ -37,17 +37,18 @@ final class Voice {
     }
   }
 
-  private OrtSession load(Context c, String key, OrtSession.SessionOptions opts) throws Exception {
+  static OrtSession load(Context c, String key, OrtSession.SessionOptions opts) throws Exception {
     try (android.content.res.AssetFileDescriptor fd = c.getAssets().openFd(key + ".onnx");
         FileInputStream stream = fd.createInputStream()) {
-      return env.createSession(
-          stream
-              .getChannel()
-              .map(
-                  java.nio.channels.FileChannel.MapMode.READ_ONLY,
-                  fd.getStartOffset(),
-                  fd.getLength()),
-          opts);
+      return OrtEnvironment.getEnvironment()
+          .createSession(
+              stream
+                  .getChannel()
+                  .map(
+                      java.nio.channels.FileChannel.MapMode.READ_ONLY,
+                      fd.getStartOffset(),
+                      fd.getLength()),
+              opts);
     }
   }
 
