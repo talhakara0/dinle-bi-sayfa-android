@@ -2,16 +2,22 @@
 
 Kendi PDF kitaplarını Android cihazında Türkçe dinle. Kitaplık boş başlar. Hesap, API anahtarı, sunucu veya ayrıca model indirme gerekmez.
 
-**[Android APK indir](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.1.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
+**[Android APK indir](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.2.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
 
 ## İlk kitap
 
 1. PDF ekle ile bir veya birden çok belge seç. Dosyalar uygulamasından paylaşabilir veya Birlikte aç menüsünü kullanabilirsin.
-2. Kitap adını, yazarı ve koleksiyonu düzenle. Kapağı galeriden seçebilir, ilk sayfayı kullanabilir veya başlıktan oluşturabilirsin. Bunları daha sonra oynatıcıda kapağa dokunarak değiştirebilirsin.
+2. Kitap adını, yazarı ve koleksiyonu düzenle. Kapağı galeriden seçebilir, PDF kapağını kullanabilir veya başlıktan oluşturabilirsin. Bunları daha sonra oynatıcıda kapağa dokunarak değiştirebilirsin.
 3. Dinle'ye dokun. İlk sesin hazırlanması cihaz hızına göre zaman alır. Metin görünümünde bir cümleye dokunarak o konumdan başla.
 4. Bölümleri görmek için yukarı kaydır. İndirme düğmesi ilgili bölümün sesini cihazda önceden üretir. Durdurma simgesi sadece o bölümü oynatır.
 
 Kitaplıkta favoriler, devam edenler, bitenler, okunacaklar ve kendi koleksiyonların bulunur. Oynatıcı 15 saniye atlama, hız, uyku zamanlayıcısı, ayraç, yazılı ve sesli notları destekler. Telefonun medya oturumu kilit ekranı ve uyumlu kulaklık kontrollerine bağlanır. Ana sayfadaki ay veya güneş düğmesi temayı değiştirir.
+
+## Ses ve kapak
+
+İlk sayfada az metin varsa uygulama gömülü bir kapak görseli arar. Uygun bir görsel bulamazsa ilk sayfayı işler. Otomatik seçim her PDF için doğru olmayabilir. Özel kapağını kitap bilgilerinden değiştirebilirsin.
+
+Seslendirme bazı Türkçe kısaltmaları açar, seçili büyük harfli kelimelere hafif vurgu yapar ve noktalama işaretlerine göre duraklar. Yeni içe aktarımlarda uzun metinleri mümkün olduğunda cümle veya yan cümle sonunda böler. Bazı büyük harfli baskı künyelerini başlangıçta atlar. PDF dosyası değişmez. 0.1.0 ile hazırlanmış sesler dinlendikçe yeniden üretilir. Eski bölümleri önceden hazırlamak için indirme düğmesini tekrar kullan.
 
 ## Veriler ve sınırlar
 
