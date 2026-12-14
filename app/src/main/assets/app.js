@@ -4,7 +4,7 @@ let db,books=[],page='home',previous='home',book,lines=[],live={},filter='Tümü
 const esc=t=>String(t??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
 const ico=n=>'<i aria-hidden="true" data-lucide="'+n+'"></i>'
 const btn=(key,body,cls='',label='')=>'<button type="button" data-a="'+esc(key)+'" class="'+cls+'" '+(label?'aria-label="'+esc(label)+'"':'')+'>'+body+'</button>'
-const icon=(key,n,label,cls='')=>btn(key,ico(n),cls,label)
+const icon=(key,n,label,cls='')=>btn(key,ico(n),'iconbtn '+cls,label)
 const opt=(key,t,r='')=>btn(key,'<span>'+esc(t)+'</span><small>'+esc(r)+'</small>','option')
 const fmt=x=>{let n=Math.max(0,Math.floor(x/1000));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
 const duration=x=>x<60000?fmt(x):Math.floor(x/3600000)?Math.floor(x/3600000)+' sa '+Math.floor(x/60000)%60+' dk':Math.floor(x/60000)+' dk'
@@ -20,7 +20,7 @@ function prefs(){N.settings(db.dark,db.goal,db.speed);document.documentElement.c
 const find=id=>books.find(b=>b.id===id)
 const percent=b=>b.done?100:Math.min(99,Math.floor(100*(b.i+Math.min(.99,b.ms/(b.duration/b.count)))/b.count))
 const track=b=>'<span class="track"><b style="width:'+percent(b)+'%"></b></span>'
-const chIdx=(b,i=b.i)=>Math.max(0,b.chapters.findLastIndex(c=>c.i<=i))
+function chIdx(b,i=b.i){let k=b.chapters.length-1;while(k>0&&b.chapters[k].i>i)k--;return k}
 const chName=b=>b.chapters[chIdx(b)].title
 function cover(b){
  if(['custom','page'].includes(b.cover)&&b[b.cover])return '<span class="cover"><img alt="'+esc(b.title)+'" src="/'+b.id+'/'+b.cover+'.jpg?v='+(b.revision||0)+'"></span>'
@@ -49,7 +49,7 @@ function library(){
 }
 function mini(){
  const b=find(live.id)||books.filter(b=>b.at&&!b.done).sort((a,b)=>b.at-a.at)[0]
- if(!b||b.done||page==='player')return ''
+ if(!b||b.done||page==='player'||page==='home')return ''
  return '<div class="mini">'+cover(b)+btn('open:'+b.id,esc(b.title)+'<br><small>'+esc(chName(b))+' · %'+percent(b)+'</small>','flex')+icon('mini:'+b.id,live.running?'pause':'play','Dinle veya duraklat','round primary')+track(b)+'</div>'
 }
 function nav(){return '<nav>'+[['home','house','Ana sayfa'],['library','library-big','Kitaplık'],['notes','bookmark','Ayraçlar'],['stats','chart-no-axes-column','İstatistik']].map(([k,i,t])=>btn(k,ico(i)+t,page===k?'on':'')).join('')+'</nav>'}
@@ -105,7 +105,7 @@ function player(){
  return '<header>'+icon('close','chevron-down','Geri')+'<span class="eyebrow">DİNLE Bİ’ SAYFA</span>'+icon('fav','heart','Favoriler',book.favorite?'on':'')+'</header>'+
  btn('edit',cover(book),'art','Kapak ve kitap bilgileri')+
  '<div class="row between"><div class="flex"><h1 class="title">'+esc(book.title)+'</h1><p>'+esc(book.author)+'</p></div>'+icon('note','bookmark','Ayraç veya not ekle','round')+'</div>'+
- '<button class="small" id="chapter" data-a="chapters"></button><input id="seek" aria-label="Bölüm konumu" type="range" min="0" step="100"><div class="row between times"><span id="pos"></span><span id="remain"></span></div>'+
+ '<button class="small meta" id="chapter" data-a="chapters"></button><input id="seek" aria-label="Bölüm konumu" type="range" min="0" step="100"><div class="row between times"><span id="pos"></span><span id="remain"></span></div>'+
  '<div class="controls">'+icon('prev','skip-back','Önceki bölüm')+btn('skip:-15000',ico('rotate-ccw')+'<span>15</span>','jump','15 saniye geri')+'<button id="play" data-a="toggle" class="primary play" aria-label="Dinle veya duraklat"></button>'+btn('skip:15000',ico('rotate-cw')+'<span>15</span>','jump','15 saniye ileri')+icon('next','skip-forward','Sonraki bölüm')+'</div>'+
  '<div class="tools">'+btn('speed','<b>'+String(db.speed).replace('.',',')+'×</b>Hız')+btn('chapters',ico('list-music')+'Bölümler')+btn('text',ico('book-open')+'Metin')+btn('sleep',ico('moon')+'<span id="timer">Uyku</span>')+'</div>'+
  '<div class="row between">'+btn('edit',ico('pencil')+'Kitabı düzenle','small')+btn('note',ico('mic')+'Not al','small')+'</div>'
@@ -146,7 +146,7 @@ function update(s){
  if(page==='player'){
   if(current()){
    Object.assign(book,{i:s.i,ms:s.ms,done:s.done})
-   if(s.ends.length){lines[s.i].ms=s.ends.at(-1);lines[s.i].ready=true}
+   if(s.ends.length){lines[s.i].ms=s.ends[s.ends.length-1];lines[s.i].ready=true}
   }
   sync()
  }else if(changed&&!modal&&!query){refresh();render()}
@@ -209,7 +209,7 @@ document.addEventListener('touchstart',e=>{startY=e.target.closest('.player')&&!
 document.addEventListener('touchend',e=>{if(!modal&&startY!==null&&startY-e.changedTouches[0].clientY>70)chapters();startY=null},{passive:true})
 function noteAction(k,v){
  if(k==='note'){
- if(current())N.control('pause',0)
+ if(live.running)N.control('pause',0)
  return show('note','Ayraç ve not','<div class="col"><p>'+esc(lines[book.i].s)+'</p><textarea id="memo" placeholder="İsteğe bağlı not"></textarea>'+btn('mark','Ayracı kaydet','primary')+btn('record',ico('mic')+'Sesli not kaydet')+'</div>')
  }
  if(k==='mark'){N.mark(book.id,book.i,book.ms,$('#memo').value.trim()||lines[book.i].s);closeSheet();toast('Ayraç kaydedildi')}
