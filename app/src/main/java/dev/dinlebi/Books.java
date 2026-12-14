@@ -65,7 +65,7 @@ final class Books {
                 PDDocumentInformation info=doc.getDocumentInformation();
                 String title=info.getTitle(), author=info.getAuthor();
                 if(title==null||title.trim().isEmpty()||title.equalsIgnoreCase("untitled"))title=name(c,uri);
-                meta.put("title",title).put("author",author==null||author.equalsIgnoreCase("anonymous")?"":author);
+                meta.put("title",title).put("author",author==null||author.equalsIgnoreCase("anonymous")||author.matches("[a-z0-9_.-]+")?"":author);
                 PDDocumentOutline root=doc.getDocumentCatalog().getDocumentOutline();
                 if(root!=null)try{
                     int count=0;
@@ -83,6 +83,7 @@ final class Books {
                     String raw=stripper.getText(doc).replaceAll("(?m)^\\s*[0-9]{1,5}\\s*$","").trim();
                     if(i==0)firstLength=raw.length();
                     String head=raw.split("\\R",2)[0].trim();
+                    if(i==0&&head.length()>5&&head.length()<90&&title.equals(name(c,uri))&&!head.endsWith("."))meta.put("title",head);
                     if(headings&&head.length()<95&&head.matches("(?iu)^(?:(?:birinci|ikinci|üçüncü|dördüncü|beşinci|[ivxlcdm0-9]+)[. ]+)?(?:bölüm|kısım|chapter|önsöz|giriş|sonsöz)\\b.*"))outline.put(i,head);
                     if(outline.containsKey(i))chapter(chapters,parts.length(),outline.get(i));
                     String text=raw.replaceAll("-\\s*\\R(?=\\p{Ll})","").replaceAll("\\s+"," ");
@@ -106,7 +107,7 @@ final class Books {
                 int next=1;
                 for(int j=0;j<parts.length();j++){
                     int page=parts.getJSONObject(j).getInt("p");
-                    if(page>=next){chapter(chapters,j,"Sayfa "+page+" – "+Math.min(page+7,meta.getInt("pages")));next=page+8;}
+                    if(page>=next){chapter(chapters,j,"Sayfa "+page+(page==meta.getInt("pages")?"":" – "+Math.min(page+7,meta.getInt("pages"))));next=page+8;}
                 }
             }else if(chapters.getJSONObject(0).getInt("i")!=0){
                 JSONArray all=new JSONArray();chapter(all,0,"Başlangıç");
