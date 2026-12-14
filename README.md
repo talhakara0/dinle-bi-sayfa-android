@@ -2,7 +2,7 @@
 
 Kendi PDF kitaplarını Android cihazında Türkçe dinle. Kitaplık boş başlar. Hesap, API anahtarı, sunucu veya ayrıca model indirme gerekmez.
 
-**[Android APK indir](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.2.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
+**[Android APK indir](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.3.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
 
 ## İlk kitap
 
@@ -13,7 +13,16 @@ Kendi PDF kitaplarını Android cihazında Türkçe dinle. Kitaplık boş başla
 
 Kitaplıkta favoriler, devam edenler, bitenler, okunacaklar ve kendi koleksiyonların bulunur. Oynatıcı 15 saniye atlama, hız, uyku zamanlayıcısı, ayraç, yazılı ve sesli notları destekler. Telefonun medya oturumu kilit ekranı ve uyumlu kulaklık kontrollerine bağlanır. Ana sayfadaki ay veya güneş düğmesi temayı değiştirir.
 
-## Ses ve kapak
+## Ses seçimi ve ön hazırlık
+
+Oynatıcıdan **Ses** menüsünü aç. EMA Lightning ile Supertone Supertonic 3 sesleri F1, M1, F2 ve M2 çevrimdışı çalışır. Seçim bütün kitaplara uygulanır. Sesi değiştirdiğinde o anki metin parçası baştan başlar. Eski hazırlama sırası durur, tamamlanan kayıtlar ses başına ayrı saklanır.
+
+- **Arka planda hazırla** açıksa oynatma başladığında bu bölümün kalanı ve bir sonraki bölüm sıraya girer. Yalnızca bu bölüm seçildiğinde sonraki bölüm eklenmez. Oynatmayı duraklatsan veya ekranı kapatsan da hazırlık sürebilir.
+- **Bölümler** ekranındaki indirme simgesiyle başka bölümleri sıraya al. Alt satırda tamamlanan parça sayısı görünür. Sırayı Bölümler ekranından veya bildirimden durdurabilirsin. Üretimdeki parça tamamlanabilir. Android 13 ve üzerinde ilerlemeyi bildirimde görmek için bildirim izni ver.
+- Supertonic ile kelime zamanlaması yaklaşık hesaplanır. Yavaş telefonlarda bölümü önceden hazırla. Yeni seslerin model dosyaları APK boyutunu yaklaşık 398 MB artırır. Uzun hazırlıklar pil ve depolama kullanır. İşletim sistemi hizmeti durdurabilir. Tek hazırlık oturumu en fazla yaklaşık 170 dakikadır. Yeniden başlatmak için bölümü tekrar seç, tamamlanmış parçalar atlanır.
+- Supertonic 3 modeli ve sesleri [BigScience Open RAIL-M](licenses/Supertonic.txt) lisansına ve Ek A kullanım kısıtlamalarına tabidir. Lisansın tamamını Ses menüsünden okuyabilirsin.
+
+## PDF kapağı ve seslendirme
 
 İlk sayfada az metin varsa uygulama gömülü bir kapak görseli arar. Uygun bir görsel bulamazsa ilk sayfayı işler. Otomatik seçim her PDF için doğru olmayabilir. Özel kapağını kitap bilgilerinden değiştirebilirsin.
 
@@ -26,24 +35,26 @@ Seslendirme bazı Türkçe kısaltmaları açar, seçili büyük harfli kelimele
 - Metin katmanı gerekir. Görüntü olarak taranmış belgeleri önce OCR işleminden geçir. Parolalı, çok sütunlu veya özel fontlu PDF'lerde okuma sırası ve karakterler sorunlu olabilir.
 - Bölüm algılama önce PDF yer imlerine, sonra başlıklara bakar. Bulamazsa sekiz sayfalık gruplar kullanır. Bölüm başlangıcını elle belirleyebilirsin.
 - Süreler ses üretildikçe düzeltilen tahminlerdir. Sayılar ve kısaltmalar okunurken kelime işaretlemesi kayabilir. Yüksek hızlarda tamponlama olabilir. 48 kHz tek kanallı ses saatte yaklaşık 346 MB yer kullanır. Otomatik temizleme yoktur.
-- Ses EMA Lightning ile yapay olarak üretilir. Model ve bağımlılık bildirimleri licenses klasöründedir.
+- Ses EMA Lightning veya Supertonic 3 ile yapay olarak üretilir. Model ve bağımlılık bildirimleri licenses klasöründedir.
 
 ## Derleme
 
-JDK 17 ve Android SDK 35 ile ANDROID_HOME değişkenini ayarla veya local.properties içinde sdk.dir belirt.
+Python 3.9+, JDK 17 ve Android SDK 35 ile ANDROID_HOME değişkenini ayarla veya local.properties içinde sdk.dir belirt.
 
 ```sh
+python3 scripts/models.py
 ./gradlew lintDebug assembleDebug
 ./gradlew installDebug
 ```
 
-Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıklarını indirir. ONNX dosyaları depodadır. Kendi imzanı kullanan bir APK ile yayımlanan APK birbirinin üzerine kurulamaz. Denemeleri ayrı cihaz veya emülatörde yap.
+Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıklarını indirir. EMA dosyaları depodadır. models.py Supertonic 3 dosyalarını sabit bir sürümden indirir ve SHA-256 ile doğrular. Kendi imzanı kullanan bir APK ile yayımlanan APK birbirinin üzerine kurulamaz. Denemeleri ayrı cihaz veya emülatörde yap.
 
 ## Kaynak düzeni
 
 - Books.java PDFBox ile metni, Android PdfRenderer ile ilk sayfayı alır.
 - Voice.java EMA Lightning grafikleri için sözcük zamanlamasını ve sesi üretir.
-- Reader.java medya oturumunu, oynatma sırasını ve ön hazırlığı yönetir.
+- Supertonic.java dört ses için ortak ONNX oturumlarını yönetir.
+- Reader.java medya oturumunu ve ses önbelleğini, Preparation.java ise arka plan sırasını yönetir.
 - MainActivity.java yerel arayüz, dosya seçimi ve sesli notları bağlar.
 - app/src/main/assets içindeki HTML, CSS ve JavaScript yalnızca uygulama içindeki kaynakları kullanır.
 
