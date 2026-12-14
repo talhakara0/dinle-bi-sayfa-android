@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <application android:label="Dinle Bi’ Sayfa" android:icon="@drawable/logo" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -22,5 +24,6 @@
    </intent-filter>
   </activity>
   <service android:name=".Reader" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+  <service android:name=".Preparation" android:exported="false" android:foregroundServiceType="dataSync"/>
  </application>
 </manifest>

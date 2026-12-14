@@ -27,6 +27,16 @@ public final class MainActivity extends Activity {
   boolean ready;
   final ArrayDeque<String> pending = new ArrayDeque<>();
 
+  void allowProgress() {
+    if (Build.VERSION.SDK_INT >= 33
+        && !prefs.getBoolean("askedProgress", false)
+        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      prefs.edit().putBoolean("askedProgress", true).apply();
+      requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 9);
+    }
+  }
+
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     PDFBoxResourceLoader.init(getApplicationContext());
@@ -317,9 +327,9 @@ public final class MainActivity extends Activity {
 
   public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(req, permissions, results);
-    if (req == 5
-        && results.length > 0
-        && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) record();
+    if (req != 5) return;
+    if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+      record();
     else message("Sesli not için mikrofon izni gerekli");
   }
 
@@ -351,7 +361,12 @@ public final class MainActivity extends Activity {
               books.put(
                   Books.read(f, "meta")
                       .put("i", prefs.getInt(id + "i", 0))
-                      .put("ms", prefs.getInt(id + "ms", 0))
+                      .put(
+                          "ms",
+                          Reader.speaker(MainActivity.this)
+                                  .equals(prefs.getString(id + "positionVoice", "EMA"))
+                              ? prefs.getInt(id + "ms", 0)
+                              : 0)
                       .put("done", prefs.getBoolean(id + "done", false))
                       .put("at", prefs.getLong(id + "at", 0))
                       .put("finish", prefs.getString(id + "finish", ""))
@@ -365,6 +380,8 @@ public final class MainActivity extends Activity {
           if (k.startsWith("day")) days.put(k.substring(3), prefs.getLong(k, 0));
         return new JSONObject()
             .put("books", books)
+            .put("speaker", Reader.speaker(MainActivity.this))
+            .put("automatic", prefs.getBoolean("automatic", true))
             .put("dark", prefs.getBoolean("dark", false))
             .put("notes", notes())
             .put("days", days)
@@ -381,8 +398,9 @@ public final class MainActivity extends Activity {
       try {
         File d = dir(id);
         JSONArray lines = Books.parts(d);
+        String ending = Reader.suffix(Reader.speaker(MainActivity.this)) + ".wav";
         for (File f : d.listFiles())
-          if (f.getName().matches("[0-9]+\\.v2\\.wav")) {
+          if (f.getName().endsWith(ending)) {
             int i = Integer.parseInt(f.getName().split("\\.")[0]);
             lines.getJSONObject(i).put("ms", (f.length() - 44) / 96).put("ready", true);
           }
@@ -455,6 +473,7 @@ public final class MainActivity extends Activity {
               note = null;
             }
             startForegroundService(start);
+            if (prefs.getBoolean("automatic", true)) allowProgress();
           });
     }
 
@@ -509,20 +528,52 @@ public final class MainActivity extends Activity {
 
     @JavascriptInterface
     public void prepare(String id, int from, int to) {
-      disk.execute(
+      runOnUiThread(
           () -> {
-            try {
-              Reader.prepare(getApplicationContext(), dir(id), Books.parts(dir(id)), from, to);
-            } catch (Exception e) {
-              message("Bölüm hazırlanamadı");
-            }
+            Preparation.add(MainActivity.this, id, from, to, false);
+            allowProgress();
           });
     }
 
     @JavascriptInterface
     public void cancel() {
-      Reader.batch++;
-      Reader.progress = "";
+      Preparation.cancel(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void automatic(boolean enabled) {
+      prefs.edit().putBoolean("automatic", enabled).apply();
+      if (!enabled) cancel();
+    }
+
+    @JavascriptInterface
+    public String license() {
+      try (InputStream in = getAssets().open("Supertonic.txt");
+          Scanner scanner = new Scanner(in, "UTF-8")) {
+        return scanner.useDelimiter("\\\\A").next();
+      } catch (Exception e) {
+        return "Lisans dosyası açılamadı";
+      }
+    }
+
+    @JavascriptInterface
+    public void choose(String speaker) {
+      if (!speaker.matches("EMA|[FM][12]") || speaker.equals(Reader.speaker(MainActivity.this)))
+        return;
+      cancel();
+      prefs.edit().putString("speaker", speaker).apply();
+      runOnUiThread(
+          () -> {
+            Reader r = Reader.active;
+            if (r == null || r.id.isEmpty()) return;
+            boolean resume = r.running;
+            r.release();
+            r.offset = 0;
+            r.timings = new JSONArray();
+            r.save();
+            if (resume) r.play();
+            else r.notifyState();
+          });
     }
 
     @JavascriptInterface

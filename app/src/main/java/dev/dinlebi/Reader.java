@@ -15,7 +15,17 @@ import org.json.*;
 public final class Reader extends Service {
   static volatile Reader active;
   static volatile String error = "", progress = "";
-  static volatile int batch;
+  static Supertonic studio;
+  static final ExecutorService cachedPlayback = Executors.newSingleThreadExecutor();
+
+  static String speaker(Context c) {
+    return c.getSharedPreferences("reader", 0).getString("speaker", "EMA");
+  }
+
+  static String suffix(String speaker) {
+    return speaker.equals("EMA") ? ".v2" : "." + speaker + ".s3";
+  }
+
   static final LinkedBlockingDeque<Runnable> jobs = new LinkedBlockingDeque<>();
   static volatile Voice voice;
 
@@ -82,48 +92,33 @@ public final class Reader extends Service {
         }
       };
 
-  static File audio(File d, int n) {
-    return new File(d, n + ".v2.wav");
+  static File audio(File d, int n, String speaker) {
+    return new File(d, n + suffix(speaker) + ".wav");
   }
 
-  static JSONObject render(Context c, File d, JSONArray lines, int n) throws Exception {
-    File file = audio(d, n);
-    if (file.exists() && new File(d, n + ".v2.time").exists()) return Books.read(d, n + ".v2.time");
-    if (voice == null) voice = new Voice(c);
+  static JSONObject render(Context c, File d, JSONArray lines, int n, String speaker)
+      throws Exception {
+    File file = audio(d, n, speaker);
+    if (file.exists() && new File(d, n + suffix(speaker) + ".time").exists())
+      return Books.read(d, n + suffix(speaker) + ".time");
+
     File temp = new File(d, n + ".part");
     if (d.getUsableSpace() < 32000000) throw new IOException("Depolama alanı yetersiz");
-    int[] ends = voice.create(lines.getJSONObject(n).getString("s"), temp);
+    int[] ends;
+    String line = lines.getJSONObject(n).getString("s");
+    if (speaker.equals("EMA")) {
+      if (voice == null) voice = new Voice(c);
+      ends = voice.create(line, temp);
+    } else {
+      if (studio == null) studio = new Supertonic(c);
+      ends = studio.create(c, speaker, line, temp);
+    }
     JSONObject result = new JSONObject().put("ends", new JSONArray(ends));
-    Books.write(d, n + ".v2.time", result);
+    Books.write(d, n + suffix(speaker) + ".time", result);
     if (!temp.renameTo(file)) throw new IOException("Ses saklanamadı");
     new File(d, n + ".wav").delete();
     new File(d, n + ".time").delete();
     return result;
-  }
-
-  static void prepare(Context ctx, File d, JSONArray lines, int from, int to) {
-    int tag = ++batch;
-    class Task implements Runnable {
-      int n = Math.max(from, Books.first(lines));
-
-      public void run() {
-        if (batch != tag) return;
-        if (n >= to) {
-          progress = "";
-          error = "Bölüm hazır";
-          return;
-        }
-        try {
-          progress = "Bölüm hazırlanıyor · " + (n - from + 1) + "/" + (to - from);
-          render(ctx, d, lines, n++);
-          jobs.addLast(this);
-        } catch (Exception e) {
-          progress = "";
-          fail(e);
-        }
-      }
-    }
-    jobs.addLast(new Task());
   }
 
   public IBinder onBind(Intent intent) {
@@ -244,6 +239,7 @@ public final class Reader extends Service {
         .edit()
         .putInt(id + "i", i)
         .putInt(id + "ms", position())
+        .putString(id + "positionVoice", speaker(this))
         .putLong(id + "at", System.currentTimeMillis())
         .apply();
   }
@@ -307,7 +303,10 @@ public final class Reader extends Service {
         chapters = book.getJSONArray("chapters");
         id = next;
         i = prefs.getInt(id + "i", 0);
-        offset = prefs.getInt(id + "ms", 0);
+        offset =
+            speaker(this).equals(prefs.getString(id + "positionVoice", "EMA"))
+                ? prefs.getInt(id + "ms", 0)
+                : 0;
         if (prefs.getBoolean(id + "done", false)) {
           i = 0;
           offset = 0;
@@ -361,6 +360,22 @@ public final class Reader extends Service {
     prefs.edit().putBoolean(id + "done", false).putString("last", id).apply();
     startForeground(7, notification());
     load();
+    prepareAhead();
+  }
+
+  void prepareAhead() {
+    if (prefs.getBoolean("automatic", true)) {
+      int end = parts.length();
+      int found = 0;
+      for (int j = 0; j < chapters.length(); j++) {
+        int boundary = chapters.optJSONObject(j).optInt("i");
+        if (boundary > i && ++found == (stopAtEnd ? 1 : 2)) {
+          end = boundary;
+          break;
+        }
+      }
+      Preparation.add(this, id, i, end, true);
+    }
   }
 
   void move(int index, int ms) {
@@ -373,7 +388,7 @@ public final class Reader extends Service {
   }
 
   int length(int k) {
-    File f = audio(dir, k);
+    File f = audio(dir, k, speaker(this));
     return f.exists() ? (int) ((f.length() - 44) / 96) : parts.optJSONObject(k).optInt("ms");
   }
 
@@ -388,6 +403,7 @@ public final class Reader extends Service {
   void load() {
     release();
     int version = gen, at = i;
+    String selected = speaker(this);
     File folder = dir;
     JSONArray lines = parts;
     buffering = true;
@@ -395,11 +411,17 @@ public final class Reader extends Service {
     wake.acquire(120000);
     save();
     notifyState();
-    jobs.addFirst(
+    boolean cached =
+        audio(folder, at, selected).isFile()
+            && new File(folder, at + suffix(selected) + ".time").isFile();
+    Runnable playPart =
         () -> {
           if (version != gen) return;
           try {
-            JSONObject generated = render(getApplicationContext(), folder, lines, at);
+            JSONObject generated =
+                cached
+                    ? Books.read(folder, at + suffix(selected) + ".time")
+                    : render(getApplicationContext(), folder, lines, at, selected);
             main.post(
                 () -> {
                   if (version != gen) return;
@@ -409,7 +431,7 @@ public final class Reader extends Service {
                     player = p;
                     p.setAudioAttributes(attributes());
                     p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-                    p.setDataSource(audio(folder, at).getPath());
+                    p.setDataSource(audio(folder, at, selected).getPath());
                     p.prepare();
                     p.setOnCompletionListener(
                         mp -> {
@@ -434,18 +456,19 @@ public final class Reader extends Service {
                     pause();
                   }
                 });
-            for (int j = at + 1; j < Math.min(at + 4, lines.length()); j++) {
-              int ahead = j;
-              jobs.addLast(
-                  () -> {
-                    if (version == gen)
-                      try {
-                        render(getApplicationContext(), folder, lines, ahead);
-                      } catch (Exception ex) {
-                        android.util.Log.w("Dinle", "Ön hazırlık", ex);
-                      }
-                  });
-            }
+            if (selected.equals("EMA") || !prefs.getBoolean("automatic", true))
+              for (int j = at + 1; j < Math.min(at + 4, lines.length()); j++) {
+                int ahead = j;
+                jobs.addLast(
+                    () -> {
+                      if (version == gen)
+                        try {
+                          render(getApplicationContext(), folder, lines, ahead, selected);
+                        } catch (Exception ex) {
+                          android.util.Log.w("Dinle", "Ön hazırlık", ex);
+                        }
+                    });
+              }
           } catch (Exception ex) {
             main.post(
                 () -> {
@@ -455,7 +478,9 @@ public final class Reader extends Service {
                   }
                 });
           }
-        });
+        };
+    if (cached) cachedPlayback.execute(playPart);
+    else jobs.addFirst(playPart);
   }
 
   void advance() {
@@ -476,6 +501,13 @@ public final class Reader extends Service {
           return;
         }
     load();
+    if (!stopAtEnd && Preparation.readyForNext) {
+      for (int j = 0; j < chapters.length(); j++)
+        if (chapters.optJSONObject(j).optInt("i") == i) {
+          prepareAhead();
+          break;
+        }
+    }
   }
 
   void changeSpeed(float s) {
