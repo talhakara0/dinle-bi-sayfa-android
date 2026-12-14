@@ -15,6 +15,8 @@ import org.json.*;
 
 public final class MainActivity extends Activity {
   WebView web;
+  Shelf shelf;
+  boolean backgrounded;
   SharedPreferences prefs;
   final ExecutorService disk = Executors.newSingleThreadExecutor();
   String editing = "", recordingId = "";
@@ -29,8 +31,31 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     PDFBoxResourceLoader.init(getApplicationContext());
     prefs = getSharedPreferences("reader", 0);
+    boolean dark=prefs.getBoolean("dark",false);
+    bars(dark);
+    android.widget.TextView title=new android.widget.TextView(this);
+    title.setText("Dinle Bi’ Sayfa");
+    title.setTextSize(26);
+    title.setTypeface(android.graphics.Typeface.SERIF);
+    title.setGravity(android.view.Gravity.CENTER);
+    title.setTextColor(Color.parseColor(dark?"#cbd49f":"#535d41"));
+    title.setBackgroundColor(Color.parseColor(dark?"#1d1f19":"#faf7ed"));
+    setContentView(title);
+    title.postDelayed(()->{if(!isDestroyed()&&!isFinishing())startUi(title);},550);
+  }
+
+  private void startUi(android.widget.TextView title) {
+    boolean stopped = markedStopped();
+    if (stopped || WebView.getCurrentWebViewPackage() == null) {
+      nativeShelf();
+      Reader.warm(this);
+      receive(getIntent(), false);
+      return;
+    }
     web = new WebView(this);
-    setContentView(web);
+    android.view.ViewGroup parent=(android.view.ViewGroup)title.getParent();
+    parent.addView(web,0);
+    
     web.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           if (Build.VERSION.SDK_INT >= 35) {
@@ -58,6 +83,7 @@ public final class MainActivity extends Activity {
 
           public void onPageFinished(WebView v, String url) {
             ready = true;
+            if(shelf==null)parent.removeView(title);
             while (!pending.isEmpty()) js(pending.remove());
           }
 
@@ -89,8 +115,41 @@ public final class MainActivity extends Activity {
           }
         });
     web.loadUrl("https://dinle.invalid/index.html");
+    web.postDelayed(
+        () -> {
+          if (!ready && !isDestroyed() && shelf == null) nativeShelf();
+        },
+        4700);
     Reader.warm(this);
     receive(getIntent(), false);
+  }
+
+  private boolean markedStopped() {
+    try {
+      return (getPackageManager().getPackageInfo(getPackageName(), 0).applicationInfo.flags
+              & android.content.pm.ApplicationInfo.FLAG_STOPPED)
+          != 0;
+    } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+      return false;
+    }
+  }
+
+  private void nativeShelf() {
+    shelf = new Shelf(this);
+    setContentView(shelf);
+    bars(prefs.getBoolean("dark", false));
+  }
+
+  protected void onResume() {
+    super.onResume();
+    if (shelf != null
+        && backgrounded
+        && !markedStopped()
+        && WebView.getCurrentWebViewPackage() != null) {
+      setIntent(new Intent(Intent.ACTION_MAIN));
+      recreate();
+    }
+    backgrounded = false;
   }
 
   void bars(boolean dark) {
@@ -98,13 +157,17 @@ public final class MainActivity extends Activity {
     getWindow().setStatusBarColor(color);
     getWindow().setNavigationBarColor(color);
     getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : 8208);
-    web.setBackgroundColor(color);
+    if (web != null) web.setBackgroundColor(color);
   }
 
   void js(String call) {
     runOnUiThread(
         () -> {
           if (isDestroyed()) return;
+          if (shelf != null) {
+            if (call.startsWith("imported")) shelf.refresh();
+            return;
+          }
           if (!ready) pending.add(call);
           else web.evaluateJavascript(call, null);
         });
@@ -179,10 +242,12 @@ public final class MainActivity extends Activity {
   }
 
   public void onBackPressed() {
-    js("goBack()");
+    if (!ready || shelf != null) moveTaskToBack(true);
+    else js("goBack()");
   }
 
   protected void onStop() {
+    backgrounded = true;
     stopRecording();
     super.onStop();
   }
@@ -190,7 +255,7 @@ public final class MainActivity extends Activity {
   protected void onDestroy() {
     if (note != null) note.release();
     disk.shutdown();
-    web.destroy();
+    if (web != null) web.destroy();
     super.onDestroy();
   }
 
