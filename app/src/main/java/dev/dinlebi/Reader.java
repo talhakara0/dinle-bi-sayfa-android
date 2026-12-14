@@ -102,7 +102,7 @@ public final class Reader extends Service {
   static void prepare(Context ctx, File d, JSONArray lines, int from, int to) {
     int tag = ++batch;
     class Task implements Runnable {
-      int n = from;
+      int n = Math.max(from, Books.first(lines));
 
       public void run() {
         if (batch != tag) return;
@@ -301,7 +301,7 @@ public final class Reader extends Service {
         running = false;
         dir = Books.folder(this, next);
         book = Books.read(dir, "meta");
-        parts = Books.read(dir, "text").getJSONArray("parts");
+        parts = Books.parts(dir);
         chapters = book.getJSONArray("chapters");
         id = next;
         i = prefs.getInt(id + "i", 0);
@@ -351,6 +351,10 @@ public final class Reader extends Service {
       i = 0;
       offset = 0;
     }
+    if (i < Books.first(parts)) {
+      i = Books.first(parts);
+      offset = 0;
+    }
     running = true;
     prefs.edit().putBoolean(id + "done", false).putString("last", id).apply();
     startForeground(7, notification());
@@ -359,8 +363,8 @@ public final class Reader extends Service {
 
   void move(int index, int ms) {
     release();
-    i = index;
-    offset = ms;
+    i = Math.max(Books.first(parts), index);
+    offset = i == index ? ms : 0;
     save();
     if (running) load();
     else notifyState();

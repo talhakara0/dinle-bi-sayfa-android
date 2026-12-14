@@ -195,6 +195,42 @@ final class Books {
     }
   }
 
+  // Preserve the original PDF, chunk indices, notes and saved positions.
+  static JSONArray parts(File dir) throws Exception {
+    JSONArray lines = read(dir, "text").getJSONArray("parts");
+    for (int i = 0; i < Math.min(lines.length(), 10); i++) {
+      JSONObject part = lines.getJSONObject(i);
+      if (part.getInt("p") > 5) break;
+      String raw = part.getString("s");
+      String trimmed =
+          raw.replaceFirst(
+              "^[\\p{Lu}\\d ’'&.\\-]{0,65}(?:BASIMEVİ|BASIMEVI|MATBAASI|MATBAA|BASIM EVİ)[\\p{Lu}"
+                  + " ,.:–—-]{0,60}(?:18|19|20)\\d{2}\\b[. ]*",
+              "");
+      if (raw.equals(trimmed)) continue;
+      int first = i;
+      if (trimmed.isEmpty()) {
+        if (i + 1 >= lines.length()) break;
+        first++;
+      } else part.put("s", trimmed).put("ms", Math.max(550, trimmed.length() * 62));
+      if (i == 0
+          || lines
+              .getJSONObject(i - 1)
+              .getString("s")
+              .matches(".*(?:KİTABEVİ|KITABEVI|YAYINLARI|YAYINEVİ).*")) {
+        for (int j = 0; j < first; j++) lines.getJSONObject(j).put("s", "").put("ms", 0);
+      } else if (trimmed.isEmpty()) part.put("s", raw);
+      break;
+    }
+    return lines;
+  }
+
+  static int first(JSONArray lines) {
+    int i = 0;
+    while (i + 1 < lines.length() && lines.optJSONObject(i).optString("s").isEmpty()) i++;
+    return i;
+  }
+
   static void chapter(JSONArray a, int at, String title) throws JSONException {
     if (a.length() > 0 && a.getJSONObject(a.length() - 1).getInt("i") == at)
       a.remove(a.length() - 1);
@@ -210,6 +246,24 @@ final class Books {
     }
   }
 
+  static synchronized File cover(File file) {
+    if (!file.getName().equals("page.jpg")) return file;
+    File dir = file.getParentFile(), updated = new File(dir, "page2.jpg");
+    if (!updated.exists()) {
+      try {
+        JSONArray lines = read(dir, "text").getJSONArray("parts");
+        int chars = 0;
+        for (int i = 0; i < lines.length() && lines.getJSONObject(i).getInt("p") == 1; i++)
+          chars += lines.getJSONObject(i).getString("s").length();
+        pageCover(new File(dir, "book.pdf"), dir, chars);
+      } catch (Exception ignored) {
+        updated.delete();
+        return file;
+      }
+    }
+    return updated;
+  }
+
   static boolean pageCover(File f, File dir, int chars) throws Exception {
     try (PdfRenderer renderer =
             new PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY));
@@ -219,12 +273,29 @@ final class Books {
       b.eraseColor(Color.WHITE);
       page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
       int ink = 0, n = 0;
+      int left = 540, right = 0, top = h, bottom = 0;
       for (int y = 0; y < h; y += 6)
         for (int x = 0; x < 540; x += 6) {
           n++;
-          if ((b.getPixel(x, y) & 0xffffff) < 0xe5e5e5) ink++;
+          int pixel = b.getPixel(x, y);
+          if (Math.min(Color.red(pixel), Math.min(Color.green(pixel), Color.blue(pixel))) < 225) {
+            ink++;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
         }
-      save(b, new File(dir, "page.jpg"));
+      // Trim only large, dense cover art. Preserve the margins of text pages.
+      int w = right - left, height = bottom - top;
+      if (chars < 180 && w > 190 && height > 250 && w <= height && ink * 36 > w * height * .42) {
+        int x = Math.max(0, left - 6), y = Math.max(0, top - 6);
+        Bitmap cropped =
+            Bitmap.createBitmap(b, x, y, Math.min(540, right + 7) - x, Math.min(h, bottom + 7) - y);
+        if (cropped != b) b.recycle();
+        b = cropped;
+      }
+      save(b, new File(dir, "page2.jpg"));
       return ink > n * .17 || (chars < 180 && ink > n * .018);
     }
   }

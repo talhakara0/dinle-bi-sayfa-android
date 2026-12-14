@@ -567,3 +567,4 @@ aside:not(:empty) {
   display: inline;
   text-align: left;
 }
+.cover img[src*="/page.jpg"] { object-fit: contain; }

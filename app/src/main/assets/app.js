@@ -99,7 +99,7 @@ function cover(b) {
       b.id +
       "/" +
       b.cover +
-      ".jpg?v=" +
+      ".jpg?v=2-" +
       (b.revision || 0) +
       '"></span>'
     );
@@ -620,7 +620,7 @@ function chapters() {
       book.chapters
         .map((c, k) => {
           let end = startOf(k + 1),
-            ready = lines.slice(c.i, end).every((l) => l.ready);
+            ready = lines.slice(c.i, end).every((l) => !l.s || l.ready);
           return (
             '<div class="row option">' +
             btn(
@@ -654,7 +654,7 @@ function textResults() {
   let html = "",
     n = 0;
   for (let i = q ? 0 : a; i < (q ? lines.length : b) && n < 120; i++) {
-    if (!lines[i].s.toLocaleLowerCase("tr").includes(q)) continue;
+    if (!lines[i].s || !lines[i].s.toLocaleLowerCase("tr").includes(q)) continue;
     if (q || i === a || lines[i].p !== lines[i - 1]?.p)
       html += '<p class="small">Sayfa ' + lines[i].p + "</p>";
     html +=

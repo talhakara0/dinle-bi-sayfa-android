@@ -31,17 +31,21 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     PDFBoxResourceLoader.init(getApplicationContext());
     prefs = getSharedPreferences("reader", 0);
-    boolean dark=prefs.getBoolean("dark",false);
+    boolean dark = prefs.getBoolean("dark", false);
     bars(dark);
-    android.widget.TextView title=new android.widget.TextView(this);
+    android.widget.TextView title = new android.widget.TextView(this);
     title.setText("Dinle Bi’ Sayfa");
     title.setTextSize(26);
     title.setTypeface(android.graphics.Typeface.SERIF);
     title.setGravity(android.view.Gravity.CENTER);
-    title.setTextColor(Color.parseColor(dark?"#cbd49f":"#535d41"));
-    title.setBackgroundColor(Color.parseColor(dark?"#1d1f19":"#faf7ed"));
+    title.setTextColor(Color.parseColor(dark ? "#cbd49f" : "#535d41"));
+    title.setBackgroundColor(Color.parseColor(dark ? "#1d1f19" : "#faf7ed"));
     setContentView(title);
-    title.postDelayed(()->{if(!isDestroyed()&&!isFinishing())startUi(title);},550);
+    title.postDelayed(
+        () -> {
+          if (!isDestroyed() && !isFinishing()) startUi(title);
+        },
+        550);
   }
 
   private void startUi(android.widget.TextView title) {
@@ -53,9 +57,9 @@ public final class MainActivity extends Activity {
       return;
     }
     web = new WebView(this);
-    android.view.ViewGroup parent=(android.view.ViewGroup)title.getParent();
-    parent.addView(web,0);
-    
+    android.view.ViewGroup parent = (android.view.ViewGroup) title.getParent();
+    parent.addView(web, 0);
+
     web.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           if (Build.VERSION.SDK_INT >= 35) {
@@ -83,7 +87,7 @@ public final class MainActivity extends Activity {
 
           public void onPageFinished(WebView v, String url) {
             ready = true;
-            if(shelf==null)parent.removeView(title);
+            if (shelf == null) parent.removeView(title);
             while (!pending.isEmpty()) js(pending.remove());
           }
 
@@ -94,7 +98,9 @@ public final class MainActivity extends Activity {
             try {
               if (path.matches("[a-f0-9]{64}/(custom|page)\\.jpg"))
                 return new WebResourceResponse(
-                    "image/jpeg", null, new FileInputStream(new File(getFilesDir(), path)));
+                    "image/jpeg",
+                    null,
+                    new FileInputStream(Books.cover(new File(getFilesDir(), path))));
               if (path.matches("[a-z]+\\.(html|js|css|ttf)")) {
                 String type =
                     path.endsWith(".js")
@@ -349,7 +355,9 @@ public final class MainActivity extends Activity {
                       .put("done", prefs.getBoolean(id + "done", false))
                       .put("at", prefs.getLong(id + "at", 0))
                       .put("finish", prefs.getString(id + "finish", ""))
-                      .put("page", new File(f, "page.jpg").exists())
+                      .put(
+                          "page",
+                          new File(f, "page.jpg").exists() || new File(f, "page2.jpg").exists())
                       .put("custom", new File(f, "custom.jpg").exists()));
             }
         JSONObject days = new JSONObject();
@@ -372,7 +380,7 @@ public final class MainActivity extends Activity {
     public String parts(String id) {
       try {
         File d = dir(id);
-        JSONArray lines = Books.read(d, "text").getJSONArray("parts");
+        JSONArray lines = Books.parts(d);
         for (File f : d.listFiles())
           if (f.getName().matches("[0-9]+\\.wav")) {
             int i = Integer.parseInt(f.getName().split("\\.")[0]);
@@ -504,12 +512,7 @@ public final class MainActivity extends Activity {
       disk.execute(
           () -> {
             try {
-              Reader.prepare(
-                  getApplicationContext(),
-                  dir(id),
-                  Books.read(dir(id), "text").getJSONArray("parts"),
-                  from,
-                  to);
+              Reader.prepare(getApplicationContext(), dir(id), Books.parts(dir(id)), from, to);
             } catch (Exception e) {
               message("Bölüm hazırlanamadı");
             }
