@@ -18,7 +18,12 @@ public final class Reader extends Service {
     static volatile String error="", progress="";
     static volatile int batch;
     static final LinkedBlockingDeque<Runnable> jobs=new LinkedBlockingDeque<>();
-    static Voice voice;
+    static volatile Voice voice;
+    static void warm(Context ctx){
+        if(voice!=null)return;
+        Context app=ctx.getApplicationContext();
+        jobs.addLast(()->{if(voice==null)try{voice=new Voice(app);}catch(Exception e){fail(e);}});
+    }
     static {
         Thread worker=new Thread(()->{
             while(true)try{jobs.take().run();}catch(Exception ex){fail(ex);}
@@ -84,7 +89,7 @@ public final class Reader extends Service {
         wake.setReferenceCounted(false);
         am=getSystemService(AudioManager.class);
         focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes()).setOnAudioFocusChangeListener(change->{
-            if(change<0){boolean was=running;pause();focusPaused=was&&change!=AudioManager.AUDIOFOCUS_LOSS;}
+            if(change<0){boolean was=running;focusPaused=change!=AudioManager.AUDIOFOCUS_LOSS;pause();focusPaused=was&&change!=AudioManager.AUDIOFOCUS_LOSS;}
             else if(change==AudioManager.AUDIOFOCUS_GAIN&&focusPaused){focusPaused=false;play();}
         }).build();
         if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),RECEIVER_NOT_EXPORTED);
@@ -127,6 +132,7 @@ public final class Reader extends Service {
         gen++;buffering=false;
     }
     void pause(){
+        if(!focusPaused)am.abandonAudioFocusRequest(focus);
         focusPaused=false;running=false;release();save();notifyState();stopForeground(STOP_FOREGROUND_DETACH);
     }
     public void onDestroy(){
@@ -140,7 +146,8 @@ public final class Reader extends Service {
             if("pause".equals(action)){pause();return START_NOT_STICKY;}
             if("back".equals(action)||"forward".equals(action)){skip("back".equals(action)?-15000:15000);return START_NOT_STICKY;}
             String next=intent.getStringExtra("id");
-            if(next!=null&&!next.equals(id)){
+            boolean switched=next!=null&&!next.equals(id);
+            if(switched){
                 save();release();running=false;
                 dir=Books.folder(this,next);
                 book=Books.read(dir,"meta");parts=Books.read(dir,"text").getJSONArray("parts");chapters=book.getJSONArray("chapters");
@@ -150,8 +157,9 @@ public final class Reader extends Service {
                 stopAtEnd=false;
             }
             if(id.isEmpty()){stopSelf();return START_NOT_STICKY;}
+            if(!switched&&!running&&!intent.hasExtra("index")&&System.currentTimeMillis()-prefs.getLong(id+"at",0)>1800000)offset=Math.max(0,offset-5000);
             if(intent.hasExtra("index")){release();i=Math.max(0,Math.min(parts.length()-1,intent.getIntExtra("index",0)));offset=Math.max(0,intent.getIntExtra("ms",0));}
-            if(intent.getIntExtra("ms",0)==-2)stopAtEnd=true;
+            if(intent.getIntExtra("ms",0)==-2){stopAtEnd=true;sleep=0;}
             play();
         }catch(Exception ex){fail(ex);stopSelf();}
         return START_NOT_STICKY;
@@ -159,7 +167,7 @@ public final class Reader extends Service {
     void play(){
         if(id.isEmpty())return;
         if(am.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){error="Ses başka bir uygulama tarafından kullanılıyor";pause();return;}
-        if(prefs.getBoolean(id+"done",false)&&i==parts.length()-1){i=0;offset=0;}
+        if(prefs.getBoolean(id+"done",false)&&i==parts.length()-1&&offset==0){i=0;offset=0;}
         running=true;prefs.edit().putBoolean(id+"done",false).putString("last",id).apply();
         startForeground(7,notification());load();
     }

@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
             WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
         });
         web.loadUrl("https://dinle.invalid/index.html");
+        Reader.warm(this);
         receive(getIntent(),false);
     }
     void bars(boolean dark){
