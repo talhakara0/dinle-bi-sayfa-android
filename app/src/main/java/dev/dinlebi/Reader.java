@@ -290,6 +290,7 @@ public final class Reader extends Service {
       }
       if ("back".equals(action) || "forward".equals(action)) {
         skip("back".equals(action) ? -15000 : 15000);
+        if (!running) stopForeground(STOP_FOREGROUND_DETACH);
         return START_NOT_STICKY;
       }
       String next = intent.getStringExtra("id");
@@ -322,6 +323,7 @@ public final class Reader extends Service {
           && System.currentTimeMillis() - prefs.getLong(id + "at", 0) > 1800000)
         offset = Math.max(0, offset - 5000);
       if (intent.hasExtra("index")) {
+        prefs.edit().putBoolean(id + "done", false).apply();
         release();
         i = Math.max(0, Math.min(parts.length() - 1, intent.getIntExtra("index", 0)));
         offset = Math.max(0, intent.getIntExtra("ms", 0));
@@ -509,6 +511,8 @@ public final class Reader extends Service {
         .build();
   }
 
+  // Only the active MediaSession notification is posted here. It is exempt on Android 13+.
+  @android.annotation.SuppressLint("NotificationPermission")
   void notifyState() {
     if (book == null) return;
     session.setMetadata(

@@ -220,7 +220,8 @@ public final class MainActivity extends Activity {
   }
 
   void record() {
-    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
+    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 5);
       return;
     }
@@ -245,7 +246,9 @@ public final class MainActivity extends Activity {
 
   public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(req, permissions, results);
-    if (req == 5 && results.length > 0 && results[0] == 0) record();
+    if (req == 5
+        && results.length > 0
+        && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) record();
     else message("Sesli not için mikrofon izni gerekli");
   }
 
