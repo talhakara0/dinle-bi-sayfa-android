@@ -490,12 +490,16 @@ function player() {
     "</div>" +
     '<div class="tools">' +
     btn("speed", "<b>" + String(db.speed).replace(".", ",") + "×</b>Hız") +
+    btn("voices", "<b>" + esc(db.speaker) + "</b>Ses", "", "Anlatıcı seç") +
     btn("chapters", ico("list-music") + "Bölümler") +
     btn("text", ico("book-open") + "Metin") +
     btn("sleep", ico("moon") + '<span id="timer">Uyku</span>') +
     "</div>" +
     '<div class="row between">' +
     btn("edit", ico("pencil") + "Kitabı düzenle", "small") +
+    '<button class="small" data-a="chapters" id="prepared">' +
+    esc(live.progress || "") +
+    "</button>" +
     btn("note", ico("mic") + "Not al", "small") +
     "</div>"
   );
@@ -573,7 +577,11 @@ function update(s) {
     live.waiting !== s.waiting;
   const was = live.progress;
   live = s;
-  if (was !== s.progress) busy(s.progress || "");
+  if (was !== s.progress) {
+    if ($("#prepared")) $("#prepared").textContent = s.progress || "";
+    if ($("#preparedSheet")) $("#preparedSheet").textContent = s.progress || "";
+    if (modal === "chapters" && !!was !== !!s.progress) chapters();
+  }
   if (page === "player") {
     if (current()) {
       Object.assign(book, { i: s.i, ms: s.ms, done: s.done });
@@ -616,7 +624,12 @@ function chapters() {
     "chapters",
     "Bölümler",
     btn("newChapter", ico("plus") + "Buradan bölüm başlat", "on") +
-      (live.progress ? btn("cancel", "Hazırlamayı durdur", "option") : "") +
+      (live.progress
+        ? '<div id="preparedSheet" class="small">' +
+          esc(live.progress) +
+          "</div>" +
+          btn("cancel", "Hazırlamayı durdur", "option")
+        : "") +
       book.chapters
         .map((c, k) => {
           let end = startOf(k + 1),
@@ -654,7 +667,8 @@ function textResults() {
   let html = "",
     n = 0;
   for (let i = q ? 0 : a; i < (q ? lines.length : b) && n < 120; i++) {
-    if (!lines[i].s || !lines[i].s.toLocaleLowerCase("tr").includes(q)) continue;
+    if (!lines[i].s || !lines[i].s.toLocaleLowerCase("tr").includes(q))
+      continue;
     if (q || i === a || lines[i].p !== lines[i - 1]?.p)
       html += '<p class="small">Sayfa ' + lines[i].p + "</p>";
     html +=
@@ -666,6 +680,36 @@ function textResults() {
     n++;
   }
   $("#textResults").innerHTML = html || "Eşleşme yok.";
+}
+function voices() {
+  const options = [
+    ["EMA", "EMA Lightning"],
+    ["F1", "Kadın 1"],
+    ["M1", "Erkek 1"],
+    ["F2", "Kadın 2"],
+    ["M2", "Erkek 2"],
+  ];
+  show(
+    "voices",
+    "Anlatıcı",
+    options
+      .map(([code, name]) =>
+        opt(
+          "voice:" + code,
+          code === "EMA" ? name : code + " · " + name,
+          db.speaker === code
+            ? "Seçili"
+            : code === "EMA"
+              ? "Hızlı"
+              : "Supertonic 3",
+        ),
+      )
+      .join("") +
+      opt("auto", "Arka planda hazırla", db.automatic ? "Açık" : "Kapalı") +
+      '<p class="small">Oynatınca bu bölümün kalanı ve sonraki bölüm hazırlanır. Ses değişince sıra durur, hazır kayıtlar saklanır. Supertonic seslerinde bekleme olabilir ve kelime takibi yaklaşık gösterilir.</p>' +
+      opt("license", "Supertonic kullanım koşulları", "Open RAIL-M") +
+      '<p class="small">F1, M1, F2 ve M2 sesleri için Ek A dahil model lisansındaki kullanım kısıtlamaları geçerlidir.</p>',
+  );
 }
 function action(k, v) {
   switch (k) {
@@ -690,6 +734,30 @@ function action(k, v) {
       return saveBook(book);
     case "edit":
       return edit(book);
+    case "voices":
+      return voices();
+    case "license":
+      return show(
+        "license",
+        "Supertonic 3",
+        opt("voices", "Anlatıcılara dön") +
+          '<pre class="license">' +
+          esc(N.license()) +
+          "</pre>",
+      );
+    case "auto":
+      db.automatic = !db.automatic;
+      N.automatic(db.automatic);
+      return voices();
+    case "voice":
+      if (db.speaker === v) return closeSheet();
+      N.choose(v);
+      db.speaker = v;
+      lines = JSON.parse(N.parts(book.id));
+      live.ends = [];
+      closeSheet();
+      render();
+      return toast(v + " seçildi");
     case "speed":
       return show(
         k,

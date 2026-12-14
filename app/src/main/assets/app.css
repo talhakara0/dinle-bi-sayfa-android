@@ -567,4 +567,21 @@ aside:not(:empty) {
   display: inline;
   text-align: left;
 }
-.cover img[src*="/page.jpg"] { object-fit: contain; }
+.cover img[src*="/page.jpg"] {
+  object-fit: contain;
+}
+.tools button {
+  width: 20%;
+}
+#prepared {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#prepared:empty {
+  display: none;
+}
+.license {
+  font: 14px/1.55 sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
