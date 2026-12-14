@@ -1,0 +1,231 @@
+package dev.dinlebi;
+
+import android.app.Activity;
+import android.content.*;
+import android.net.Uri;
+import android.os.*;
+import android.media.*;
+import android.webkit.*;
+import android.graphics.Color;
+import java.util.*;
+import java.io.*;
+import java.util.concurrent.*;
+import org.json.*;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+
+public final class MainActivity extends Activity {
+    WebView web;
+    SharedPreferences prefs;
+    final ExecutorService disk=Executors.newSingleThreadExecutor();
+    String editing="", recordingId="";
+    File recording;
+    int recI,recMs;
+    MediaRecorder mic;
+    MediaPlayer note;
+    boolean ready;
+    final ArrayDeque<String> pending=new ArrayDeque<>();
+    protected void onCreate(Bundle state){
+        super.onCreate(state);
+        PDFBoxResourceLoader.init(getApplicationContext());
+        prefs=getSharedPreferences("reader",0);
+        web=new WebView(this);setContentView(web);
+        web.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=35){
+                android.graphics.Insets b=insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(b.left,b.top,b.right,b.bottom);
+            }
+            return insets;
+        });
+        bars(prefs.getBoolean("dark",false));
+        WebSettings s=web.getSettings();
+        s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(new Bridge(),"Native");
+        web.setWebViewClient(new WebViewClient(){
+            public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return true;}
+            public void onPageFinished(WebView v,String url){ready=true;while(!pending.isEmpty())js(pending.remove());}
+            public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
+                Uri u=req.getUrl();
+                if(!"dinle.invalid".equals(u.getHost()))return blocked();
+                String path=u.getPath().substring(1);
+                try{
+                    if(path.matches("[a-f0-9]{64}/(custom|page)\\.jpg"))
+                        return new WebResourceResponse("image/jpeg",null,new FileInputStream(new File(getFilesDir(),path)));
+                    if(path.matches("[a-z]+\\.(html|js|css|ttf)")){
+                        String type=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".ttf")?"font/ttf":"text/html";
+                        return new WebResourceResponse(type,"UTF-8",getAssets().open(path));
+                    }
+                }catch(Exception ignored){}
+                return blocked();
+            }
+            WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
+        });
+        web.loadUrl("https://dinle.invalid/index.html");
+        receive(getIntent(),false);
+    }
+    void bars(boolean dark){
+        int color=Color.parseColor(dark?"#1d1f19":"#faf7ed");
+        getWindow().setStatusBarColor(color);getWindow().setNavigationBarColor(color);
+        getWindow().getDecorView().setSystemUiVisibility(dark?0:8208);
+        web.setBackgroundColor(color);
+    }
+    void js(String call){runOnUiThread(()->{if(isDestroyed())return;if(!ready)pending.add(call);else web.evaluateJavascript(call,null);});}
+    void message(String t){js("toast("+JSONObject.quote(t)+")");}
+    protected void onNewIntent(Intent intent){super.onNewIntent(intent);receive(intent,false);}
+    void receive(Intent intent,boolean picker){
+        if(intent==null||(!picker&&!Arrays.asList(Intent.ACTION_VIEW,Intent.ACTION_SEND,Intent.ACTION_SEND_MULTIPLE).contains(intent.getAction())))return;
+        Set<Uri> files=new LinkedHashSet<>();
+        if(intent.getData()!=null)files.add(intent.getData());
+        ClipData clips=intent.getClipData();
+        if(clips!=null)for(int i=0;i<clips.getItemCount();i++)files.add(clips.getItemAt(i).getUri());
+        if(Intent.ACTION_SEND.equals(intent.getAction()))files.add(intent.getParcelableExtra(Intent.EXTRA_STREAM));
+        if(Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())){
+            ArrayList<Uri> many=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(many!=null)files.addAll(many);
+        }
+        files.remove(null);
+        disk.execute(()->{
+            int n=0;String last="";
+            for(Uri u:files)try{
+                js("busy("+JSONObject.quote("PDF okunuyor · "+(++n)+" / "+files.size())+")");
+                last=Books.add(this,u).getName();
+            }catch(Exception e){android.util.Log.e("Dinle","PDF",e);message(e instanceof IOException&&e.getMessage()!=null&&e.getMessage().startsWith("Metin")?e.getMessage():"PDF açılamadı. Dosya iznini, şifreyi ve biçimi kontrol et.");}
+            js("imported("+JSONObject.quote(last)+","+files.size()+")");
+        });
+    }
+    protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(result!=RESULT_OK||data==null)return;
+        if(req==1)receive(data,true);
+        if(req==2){
+            String id=editing;
+            disk.execute(()->{try{
+                Books.custom(this,Books.folder(this,id),data.getData());
+                js("customReady("+JSONObject.quote(id)+")");
+            }catch(Exception e){message("Görsel açılamadı");}});
+        }
+    }
+    public void onBackPressed(){js("goBack()");}
+    protected void onStop(){stopRecording();super.onStop();}
+    protected void onDestroy(){if(note!=null)note.release();disk.shutdown();web.destroy();super.onDestroy();}
+    File dir(String id){return Books.folder(this,id);}
+    JSONArray notes(){try{return new JSONArray(prefs.getString("notes","[]"));}catch(Exception e){return new JSONArray();}}
+    void addNote(String id,int i,int ms,String text,String file)throws Exception{
+        JSONArray a=notes();a.put(new JSONObject().put("id",id).put("i",i).put("ms",ms).put("text",text).put("file",file).put("date",System.currentTimeMillis()));
+        prefs.edit().putString("notes",a.toString()).apply();
+    }
+    void record(){
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},5);return;}
+        if(mic!=null)return;
+        try{
+            if(Reader.active!=null)Reader.active.pause();
+            recording=File.createTempFile("voice",".m4a",dir(recordingId));
+            mic=new MediaRecorder();mic.setAudioSource(MediaRecorder.AudioSource.MIC);
+            mic.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);mic.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            mic.setOutputFile(recording.getPath());mic.prepare();mic.start();js("recordState(true)");
+        }catch(Exception e){if(mic!=null)mic.release();mic=null;message("Mikrofon kullanılamıyor");}
+    }
+    public void onRequestPermissionsResult(int req,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(req,permissions,results);
+        if(req==5&&results.length>0&&results[0]==0)record();else message("Sesli not için mikrofon izni gerekli");
+    }
+    void stopRecording(){
+        if(mic==null)return;
+        try{mic.stop();addNote(recordingId,recI,recMs,"Sesli not",recording.getName());}
+        catch(Exception e){recording.delete();message("Kayıt çok kısa");}
+        finally{mic.release();mic=null;js("recordState(false)");}
+    }
+    class Bridge {
+        @JavascriptInterface public String library(){
+            try{
+                JSONArray books=new JSONArray();File[] files=getFilesDir().listFiles();
+                if(files!=null)for(File f:files)if(f.getName().matches("[a-f0-9]{64}")&&new File(f,"meta").exists()){
+                    String id=f.getName();
+                    books.put(Books.read(f,"meta").put("i",prefs.getInt(id+"i",0)).put("ms",prefs.getInt(id+"ms",0))
+                        .put("done",prefs.getBoolean(id+"done",false)).put("at",prefs.getLong(id+"at",0))
+                        .put("finish",prefs.getString(id+"finish","")).put("page",new File(f,"page.jpg").exists()).put("custom",new File(f,"custom.jpg").exists()));
+                }
+                JSONObject days=new JSONObject();
+                for(String k:prefs.getAll().keySet())if(k.startsWith("day"))days.put(k.substring(3),prefs.getLong(k,0));
+                return new JSONObject().put("books",books).put("dark",prefs.getBoolean("dark",false)).put("notes",notes())
+                    .put("days",days).put("goal",prefs.getInt("goal",30)).put("speed",prefs.getFloat("speed",1)).toString();
+            }catch(Exception e){throw new IllegalStateException(e);}
+        }
+        @JavascriptInterface public String parts(String id){
+            try{
+                File d=dir(id);JSONArray lines=Books.read(d,"text").getJSONArray("parts");
+                for(File f:d.listFiles())if(f.getName().matches("[0-9]+\\.wav")){
+                    int i=Integer.parseInt(f.getName().split("\\.")[0]);lines.getJSONObject(i).put("ms",(f.length()-44)/96).put("ready",true);
+                }
+                return lines.toString();
+            }catch(Exception e){return "[]";}
+        }
+        @JavascriptInterface public void save(String id,String json){
+            try{
+                JSONObject m=Books.read(dir(id),"meta"),edit=new JSONObject(json);
+                for(String k:new String[]{"title","author","cover","collection","favorite","chapters","revision"})if(edit.has(k))m.put(k,edit.get(k));
+                Books.write(dir(id),"meta",m);
+                Reader r=Reader.active;
+                if(r!=null&&r.id.equals(id))runOnUiThread(()->{r.book=m;r.chapters=m.optJSONArray("chapters");r.notifyState();});
+            }catch(Exception e){message("Kitap kaydedilemedi");}
+        }
+        @JavascriptInterface public void pick(String id){runOnUiThread(()->{
+            editing=id;boolean pdf=id.isEmpty();
+            Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pdf?"application/pdf":"image/*");
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,pdf);
+            try{startActivityForResult(intent,pdf?1:2);}catch(Exception e){message("Dosya seçici bulunamadı");}
+        });}
+        @JavascriptInterface public void settings(boolean dark,int goal,float speed){
+            prefs.edit().putBoolean("dark",dark).putInt("goal",goal).putFloat("speed",speed).apply();
+            runOnUiThread(()->{bars(dark);if(Reader.active!=null)Reader.active.changeSpeed(speed);});
+        }
+        @JavascriptInterface public void play(String id,int i,int ms){
+            Intent start=new Intent(MainActivity.this,Reader.class).putExtra("id",id);
+            if(i>=0)start.putExtra("index",i).putExtra("ms",ms);
+            runOnUiThread(()->{if(mic!=null)return;if(note!=null){note.release();note=null;}startForegroundService(start);});
+        }
+        @JavascriptInterface public void control(String key,int v){
+            runOnUiThread(()->{
+                Reader r=Reader.active;
+                if(r==null){message("Önce dinlemeyi başlat");return;}
+                if(key.equals("pause"))r.pause();
+                if(key.equals("skip"))r.skip(v);
+                if(key.equals("timer")){r.stopAtEnd=v==-1;r.sleep=v>0?SystemClock.elapsedRealtime()+v*60000L:0;}
+            });
+        }
+        @JavascriptInterface public void status(){
+            runOnUiThread(()->{try{
+                Reader r=Reader.active;
+                JSONObject s=new JSONObject().put("progress",Reader.progress);
+                if(!Reader.error.isEmpty()){message(Reader.error);Reader.error="";}
+                if(r!=null&&!r.id.isEmpty())s.put("id",r.id).put("i",r.i).put("ms",r.position()).put("running",r.running).put("waiting",r.buffering)
+                    .put("ends",r.timings).put("done",prefs.getBoolean(r.id+"done",false))
+                    .put("timer",r.stopAtEnd?-1:Math.max(0,(r.sleep-SystemClock.elapsedRealtime()+59999)/60000));
+                js("update("+s+")");
+            }catch(Exception ignored){}});
+        }
+        @JavascriptInterface public void prepare(String id,int from,int to){
+            disk.execute(()->{try{Reader.prepare(getApplicationContext(),dir(id),Books.read(dir(id),"text").getJSONArray("parts"),from,to);}
+            catch(Exception e){message("Bölüm hazırlanamadı");}});
+        }
+        @JavascriptInterface public void cancel(){Reader.batch++;Reader.progress="";}
+        @JavascriptInterface public void mark(String id,int i,int ms,String text){
+            try{addNote(id,i,ms,text,"");}catch(Exception e){message("Not kaydedilemedi");}
+        }
+        @JavascriptInterface public void removeNote(int index){
+            JSONArray a=notes();JSONObject n=a.optJSONObject(index);
+            if(n!=null&&!n.optString("file").isEmpty())new File(dir(n.optString("id")),n.optString("file")).delete();
+            a.remove(index);prefs.edit().putString("notes",a.toString()).apply();
+        }
+        @JavascriptInterface public void voice(String id,int i,int ms){runOnUiThread(()->{
+            if(mic!=null)stopRecording();else{recordingId=id;recI=i;recMs=ms;record();}
+        });}
+        @JavascriptInterface public void listen(String id,String file){runOnUiThread(()->{
+            if(!file.matches("voice[0-9-]+\\.m4a"))return;
+            try{
+                if(Reader.active!=null)Reader.active.pause();if(note!=null)note.release();
+                note=new MediaPlayer();note.setDataSource(new File(dir(id),file).getPath());note.prepare();note.start();
+            }catch(Exception e){message("Not oynatılamadı");}
+        });}
+        @JavascriptInterface public void exit(){runOnUiThread(()->moveTaskToBack(true));}
+    }
+}
