@@ -382,7 +382,7 @@ public final class MainActivity extends Activity {
         File d = dir(id);
         JSONArray lines = Books.parts(d);
         for (File f : d.listFiles())
-          if (f.getName().matches("[0-9]+\\.wav")) {
+          if (f.getName().matches("[0-9]+\\.v2\\.wav")) {
             int i = Integer.parseInt(f.getName().split("\\.")[0]);
             lines.getJSONObject(i).put("ms", (f.length() - 44) / 96).put("ready", true);
           }

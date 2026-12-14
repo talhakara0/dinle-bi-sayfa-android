@@ -77,6 +77,9 @@ final class Voice {
     return m.appendTail(b)
         .toString()
         .toLowerCase(TR)
+        .replace("…", ".")
+        .replace("—", " ")
+        .replace("–", " ")
         .replace('â', 'a')
         .replace('î', 'i')
         .replace('û', 'u')
@@ -98,7 +101,8 @@ final class Voice {
   }
 
   int[] create(String line, File dest) throws Exception {
-    String s = normalize(line);
+    Narration narration = new Narration(line);
+    String s = narration.text;
     int n = s.length(), w = 0, start = 0;
     if (n == 0) throw new IOException("Okunabilir metin yok");
     long[][] ids = new long[1][n], cw = new long[1][n], ws = new long[1][n];
@@ -135,7 +139,7 @@ final class Voice {
             fp[0][j] = (float) k / count;
           }
         }
-        Random r = new Random(0);
+        Random r = new Random(s.hashCode());
         float[] noise = new float[4 * t * 64];
         for (int i = 0; i < noise.length; i++) noise[i] = (float) r.nextGaussian();
         try (OnnxTensor a = tensor(cw);
@@ -157,7 +161,9 @@ final class Voice {
           try (OrtSession.Result z = sound.run(input);
               OrtSession.Result pcm =
                   decode.run(Collections.singletonMap("z", (OnnxTensor) z.get(0)))) {
-            writeWav(dest, ((OnnxTensor) pcm.get(0)).getFloatBuffer());
+            FloatBuffer samples = ((OnnxTensor) pcm.get(0)).getFloatBuffer();
+            ends = narration.finish(samples, ends);
+            writeWav(dest, samples, narration.pause);
           }
         }
         return ends;
@@ -165,8 +171,8 @@ final class Voice {
     }
   }
 
-  static void writeWav(File file, FloatBuffer samples) throws IOException {
-    int bytes = samples.remaining() * 2;
+  static void writeWav(File file, FloatBuffer samples, int pause) throws IOException {
+    int bytes = (samples.remaining() + pause * (RATE / 1000)) * 2;
     ByteBuffer out = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN);
     out.putInt(0x46464952)
         .putInt(36 + bytes)

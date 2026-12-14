@@ -132,23 +132,18 @@ final class Books {
             outline.put(i, head);
           if (outline.containsKey(i)) chapter(chapters, parts.length(), outline.get(i));
           String text = raw.replaceAll("-\\s*\\R(?=\\p{Ll})", "").replaceAll("\\s+", " ");
-          for (String sentence : text.split("(?<=[.!?…])\\s+")) {
-            while (!sentence.isEmpty()) {
-              int cut = Math.min(145, sentence.length());
-              if (cut < sentence.length()) {
-                int space = sentence.lastIndexOf(' ', cut);
-                if (space > 35) cut = space;
-              }
-              String piece = sentence.substring(0, cut).trim();
-              sentence = sentence.substring(cut).trim();
-              String norm = Voice.normalize(piece);
-              if (norm.matches(".*[a-zçğıöşü].*"))
-                parts.put(
-                    new JSONObject()
-                        .put("s", piece)
-                        .put("p", i + 1)
-                        .put("ms", Math.max(550, norm.length() * 62)));
-            }
+          for (int start = 0; start < text.length(); ) {
+            int end = Narration.cut(text, start);
+            String piece = text.substring(start, end).trim();
+            start = end;
+            while (start < text.length() && text.charAt(start) == ' ') start++;
+            String norm = Voice.normalize(piece);
+            if (norm.matches(".*[a-zçğıöşü].*"))
+              parts.put(
+                  new JSONObject()
+                      .put("s", piece)
+                      .put("p", i + 1)
+                      .put("ms", Math.max(550, norm.length() * 62)));
           }
         }
       }

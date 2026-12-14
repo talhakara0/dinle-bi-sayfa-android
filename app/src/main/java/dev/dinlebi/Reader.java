@@ -83,19 +83,21 @@ public final class Reader extends Service {
       };
 
   static File audio(File d, int n) {
-    return new File(d, n + ".wav");
+    return new File(d, n + ".v2.wav");
   }
 
   static JSONObject render(Context c, File d, JSONArray lines, int n) throws Exception {
     File file = audio(d, n);
-    if (file.exists() && new File(d, n + ".time").exists()) return Books.read(d, n + ".time");
+    if (file.exists() && new File(d, n + ".v2.time").exists()) return Books.read(d, n + ".v2.time");
     if (voice == null) voice = new Voice(c);
     File temp = new File(d, n + ".part");
     if (d.getUsableSpace() < 32000000) throw new IOException("Depolama alanı yetersiz");
     int[] ends = voice.create(lines.getJSONObject(n).getString("s"), temp);
     JSONObject result = new JSONObject().put("ends", new JSONArray(ends));
-    Books.write(d, n + ".time", result);
+    Books.write(d, n + ".v2.time", result);
     if (!temp.renameTo(file)) throw new IOException("Ses saklanamadı");
+    new File(d, n + ".wav").delete();
+    new File(d, n + ".time").delete();
     return result;
   }
 
