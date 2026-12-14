@@ -8,8 +8,10 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.util.AtomicFile;
+import com.tom_roush.pdfbox.cos.COSName;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.*;
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.*;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
 import java.io.*;
@@ -117,7 +119,10 @@ final class Books {
           stripper.setStartPage(i + 1);
           stripper.setEndPage(i + 1);
           String raw = stripper.getText(doc).replaceAll("(?m)^\\s*[0-9]{1,5}\\s*$", "").trim();
-          if (i == 0) firstLength = raw.length();
+          if (i == 0) {
+            firstLength = raw.length();
+            embedded(doc, dir, firstLength);
+          }
           String head = raw.split("\\R", 2)[0].trim();
           if (i == 0
               && head.length() > 5
@@ -179,7 +184,8 @@ final class Books {
       meta.put("count", parts.length()).put("duration", total).put("chapters", chapters);
       write(dir, "text", new JSONObject().put("parts", parts));
       try {
-        if (pageCover(tmp, dir, firstLength)) meta.put("cover", "page");
+        if (new File(dir, "page3.jpg").exists() || pageCover(tmp, dir, firstLength))
+          meta.put("cover", "page");
       } catch (Exception ignored) {
       }
       if (!tmp.renameTo(new File(dir, "book.pdf"))) throw new IOException("PDF saklanamadı");
@@ -241,16 +247,52 @@ final class Books {
     }
   }
 
+  static boolean embedded(PDDocument doc, File dir, int chars) {
+    if (chars >= 180) return false;
+    File target = new File(dir, "page3.jpg");
+    try {
+      PDResources resources = doc.getPage(0).getResources();
+      if (resources == null) return false;
+      PDImageXObject best = null;
+      long area = 0;
+      for (COSName name : resources.getXObjectNames()) {
+        if (!resources.isImageXObject(name)) continue;
+        PDImageXObject image = (PDImageXObject) resources.getXObject(name);
+        int w = image.getWidth(), h = image.getHeight();
+        long size = (long) w * h;
+        if (w >= 180 && h >= 240 && w <= h && w >= h * .42 && size > area && size <= 8000000) {
+          area = size;
+          best = image;
+        }
+      }
+      if (best == null) return false;
+      save(best.getImage(), target);
+      return true;
+    } catch (Exception ignored) {
+      target.delete();
+      return false;
+    }
+  }
+
   static synchronized File cover(File file) {
     if (!file.getName().equals("page.jpg")) return file;
-    File dir = file.getParentFile(), updated = new File(dir, "page2.jpg");
+    File dir = file.getParentFile(), updated = new File(dir, "page3.jpg");
     if (!updated.exists()) {
       try {
         JSONArray lines = read(dir, "text").getJSONArray("parts");
         int chars = 0;
         for (int i = 0; i < lines.length() && lines.getJSONObject(i).getInt("p") == 1; i++)
           chars += lines.getJSONObject(i).getString("s").length();
-        pageCover(new File(dir, "book.pdf"), dir, chars);
+        File pdf = new File(dir, "book.pdf");
+        if (chars < 180) {
+          try (PDDocument doc =
+              PDDocument.load(
+                  pdf, MemoryUsageSetting.setupMixed(12L * 1024 * 1024).setTempDir(dir))) {
+            if (embedded(doc, dir, chars)) return updated;
+          } catch (Exception ignored) {
+          }
+        }
+        pageCover(pdf, dir, chars);
       } catch (Exception ignored) {
         updated.delete();
         return file;
@@ -290,7 +332,7 @@ final class Books {
         if (cropped != b) b.recycle();
         b = cropped;
       }
-      save(b, new File(dir, "page2.jpg"));
+      save(b, new File(dir, "page3.jpg"));
       return ink > n * .17 || (chars < 180 && ink > n * .018);
     }
   }

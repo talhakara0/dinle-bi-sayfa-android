@@ -99,7 +99,7 @@ function cover(b) {
       b.id +
       "/" +
       b.cover +
-      ".jpg?v=2-" +
+      ".jpg?v=3-" +
       (b.revision || 0) +
       '"></span>'
     );
@@ -361,7 +361,7 @@ function edit(b) {
       '"></label><label>Kapak · isteğe bağlı<select id="cover">' +
       [
         ["type", "Başlıktan oluştur"],
-        ["page", "PDF’in ilk sayfası"],
+        ["page", "PDF kapağı veya ilk sayfa"],
         ["custom", "Seçtiğim görsel"],
       ]
         .filter(([k]) => k === "type" || b[k])

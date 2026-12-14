@@ -357,7 +357,7 @@ public final class MainActivity extends Activity {
                       .put("finish", prefs.getString(id + "finish", ""))
                       .put(
                           "page",
-                          new File(f, "page.jpg").exists() || new File(f, "page2.jpg").exists())
+                          new File(f, "page.jpg").exists() || new File(f, "page3.jpg").exists())
                       .put("custom", new File(f, "custom.jpg").exists()));
             }
         JSONObject days = new JSONObject();
