@@ -1,0 +1,156 @@
+package dev.dinlebi;
+
+import android.content.*;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+import android.util.AtomicFile;
+import com.tom_roush.pdfbox.pdmodel.*;
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.*;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
+import com.tom_roush.pdfbox.io.MemoryUsageSetting;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import org.json.*;
+
+final class Books {
+    static File folder(Context c,String id){
+        if(!id.matches("[a-f0-9]{64}"))throw new IllegalArgumentException();
+        return new File(c.getFilesDir(),id);
+    }
+    static JSONObject read(File dir,String key) throws Exception {
+        return new JSONObject(new String(new AtomicFile(new File(dir,key)).readFully(),StandardCharsets.UTF_8));
+    }
+    static void write(File dir,String key,JSONObject data)throws IOException{
+        AtomicFile f=new AtomicFile(new File(dir,key));
+        FileOutputStream out=f.startWrite();
+        try{out.write(data.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}
+        catch(IOException ex){f.failWrite(out);throw ex;}
+    }
+    static String name(Context c,Uri u){
+        try(Cursor cur=c.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(cur!=null&&cur.moveToFirst())return cur.getString(0).replaceFirst("(?i)\\.pdf$","");
+        }catch(Exception ignored){}
+        return "Başlıksız kitap";
+    }
+    static InputStream open(Context c,Uri u)throws IOException{
+        if(u==null||!"content".equals(u.getScheme()))throw new IOException("Dosya seçilemedi");
+        InputStream in=c.getContentResolver().openInputStream(u);
+        if(in==null)throw new IOException("Dosyaya erişilemiyor");
+        return in;
+    }
+    static File add(Context c, Uri uri) throws Exception {
+        File tmp=File.createTempFile("import",".pdf",c.getCacheDir());
+        try {
+            MessageDigest md=MessageDigest.getInstance("SHA-256");
+            try(InputStream in=open(c,uri);OutputStream out=new FileOutputStream(tmp)){
+                byte[] buf=new byte[65536];int n;
+                while((n=in.read(buf))!=-1){md.update(buf,0,n);out.write(buf,0,n);}
+            }
+            StringBuilder hash=new StringBuilder();
+            for(byte b:md.digest())hash.append(String.format(Locale.ROOT,"%02x",b&255));
+            File dir=folder(c,hash.toString());
+            if(new File(dir,"meta").exists())return dir;
+            dir.mkdirs();
+            JSONObject meta=new JSONObject().put("id",dir.getName()).put("added",System.currentTimeMillis());
+            JSONArray parts=new JSONArray(), chapters=new JSONArray();
+            TreeMap<Integer,String> outline=new TreeMap<>();
+            int firstLength=0;
+            try(PDDocument doc=PDDocument.load(tmp,MemoryUsageSetting.setupMixed(12L*1024*1024).setTempDir(c.getCacheDir()))){
+                PDDocumentInformation info=doc.getDocumentInformation();
+                String title=info.getTitle(), author=info.getAuthor();
+                if(title==null||title.trim().isEmpty()||title.equalsIgnoreCase("untitled"))title=name(c,uri);
+                meta.put("title",title).put("author",author==null||author.equalsIgnoreCase("anonymous")?"":author);
+                PDDocumentOutline root=doc.getDocumentCatalog().getDocumentOutline();
+                if(root!=null)try{
+                    int count=0;
+                    for(PDOutlineItem item=root.getFirstChild();item!=null&&count++<2000;item=item.getNextSibling()){
+                        PDPage page=item.findDestinationPage(doc);
+                        if(page!=null&&item.getTitle()!=null)outline.put(doc.getPages().indexOf(page),item.getTitle());
+                    }
+                }catch(Exception ignored){}
+                boolean headings=outline.isEmpty();
+                PDFTextStripper stripper=new PDFTextStripper();
+                int pages=doc.getNumberOfPages();
+                meta.put("pages",pages);
+                for(int i=0;i<pages;i++){
+                    stripper.setStartPage(i+1);stripper.setEndPage(i+1);
+                    String raw=stripper.getText(doc).replaceAll("(?m)^\\s*[0-9]{1,5}\\s*$","").trim();
+                    if(i==0)firstLength=raw.length();
+                    String head=raw.split("\\R",2)[0].trim();
+                    if(headings&&head.length()<95&&head.matches("(?iu)^(?:(?:birinci|ikinci|üçüncü|dördüncü|beşinci|[ivxlcdm0-9]+)[. ]+)?(?:bölüm|kısım|chapter|önsöz|giriş|sonsöz)\\b.*"))outline.put(i,head);
+                    if(outline.containsKey(i))chapter(chapters,parts.length(),outline.get(i));
+                    String text=raw.replaceAll("-\\s*\\R(?=\\p{Ll})","").replaceAll("\\s+"," ");
+                    for(String sentence:text.split("(?<=[.!?…])\\s+")){
+                        while(!sentence.isEmpty()){
+                            int cut=Math.min(145,sentence.length());
+                            if(cut<sentence.length()){
+                                int space=sentence.lastIndexOf(' ',cut);
+                                if(space>35)cut=space;
+                            }
+                            String piece=sentence.substring(0,cut).trim();sentence=sentence.substring(cut).trim();
+                            String norm=Voice.normalize(piece);
+                            if(norm.matches(".*[a-zçğıöşü].*"))parts.put(new JSONObject().put("s",piece).put("p",i+1).put("ms",Math.max(550,norm.length()*62)));
+                        }
+                    }
+                }
+            }
+            if(parts.length()==0)throw new IOException("Metin bulunamadı. Taranmış PDF için önce OCR gerekiyor.");
+            if(chapters.length()>0&&chapters.getJSONObject(chapters.length()-1).getInt("i")>=parts.length())chapters.remove(chapters.length()-1);
+            if(chapters.length()==0){
+                int next=1;
+                for(int j=0;j<parts.length();j++){
+                    int page=parts.getJSONObject(j).getInt("p");
+                    if(page>=next){chapter(chapters,j,"Sayfa "+page+" – "+Math.min(page+7,meta.getInt("pages")));next=page+8;}
+                }
+            }else if(chapters.getJSONObject(0).getInt("i")!=0){
+                JSONArray all=new JSONArray();chapter(all,0,"Başlangıç");
+                for(int j=0;j<chapters.length();j++)all.put(chapters.get(j));chapters=all;
+            }
+            int total=0;
+            for(int j=0;j<parts.length();j++)total+=parts.getJSONObject(j).getInt("ms");
+            meta.put("count",parts.length()).put("duration",total).put("chapters",chapters);
+            write(dir,"text",new JSONObject().put("parts",parts));
+            try{if(pageCover(tmp,dir,firstLength))meta.put("cover","page");}catch(Exception ignored){}
+            if(!tmp.renameTo(new File(dir,"book.pdf")))throw new IOException("PDF saklanamadı");
+            write(dir,"meta",meta);
+            return dir;
+        }finally{tmp.delete();}
+    }
+    static void chapter(JSONArray a,int at,String title)throws JSONException{
+        if(a.length()>0&&a.getJSONObject(a.length()-1).getInt("i")==at)a.remove(a.length()-1);
+        a.put(new JSONObject().put("i",at).put("title",title));
+    }
+    static void save(Bitmap b,File file)throws IOException{
+        try(FileOutputStream out=new FileOutputStream(file)){
+            if(!b.compress(Bitmap.CompressFormat.JPEG,90,out))throw new IOException("Kapak kaydedilemedi");
+        }finally{b.recycle();}
+    }
+    static boolean pageCover(File f,File dir,int chars)throws Exception{
+        try(PdfRenderer renderer=new PdfRenderer(ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY));PdfRenderer.Page page=renderer.openPage(0)){
+            int h=Math.min(1250,(int)(540.0*page.getHeight()/page.getWidth()));
+            Bitmap b=Bitmap.createBitmap(540,h,Bitmap.Config.ARGB_8888);b.eraseColor(Color.WHITE);
+            page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            int ink=0,n=0;
+            for(int y=0;y<h;y+=6)for(int x=0;x<540;x+=6){n++;if((b.getPixel(x,y)&0xffffff)<0xe5e5e5)ink++;}
+            save(b,new File(dir,"page.jpg"));
+            return ink>n*.17 || (chars<180&&ink>n*.018);
+        }
+    }
+    static void custom(Context c,File dir,Uri uri)throws Exception{
+        BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;opt.inSampleSize=1;
+        try(InputStream in=open(c,uri)){BitmapFactory.decodeStream(in,null,opt);}
+        while(Math.max(opt.outHeight,opt.outWidth)/opt.inSampleSize>1500)opt.inSampleSize*=2;
+        opt.inJustDecodeBounds=false;
+        try(InputStream in=open(c,uri)){
+            Bitmap bmp=BitmapFactory.decodeStream(in,null,opt);
+            if(bmp==null)throw new IOException("Görsel okunamadı");
+            save(bmp,new File(dir,"custom.jpg"));
+        }
+    }
+}
