@@ -151,6 +151,7 @@ public final class Reader extends Service {
             }
             if(id.isEmpty()){stopSelf();return START_NOT_STICKY;}
             if(intent.hasExtra("index")){release();i=Math.max(0,Math.min(parts.length()-1,intent.getIntExtra("index",0)));offset=Math.max(0,intent.getIntExtra("ms",0));}
+            if(intent.getIntExtra("ms",0)==-2)stopAtEnd=true;
             play();
         }catch(Exception ex){fail(ex);stopSelf();}
         return START_NOT_STICKY;
