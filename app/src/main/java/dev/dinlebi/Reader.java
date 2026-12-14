@@ -2,251 +2,538 @@ package dev.dinlebi;
 
 import android.app.*;
 import android.content.*;
-import android.graphics.BitmapFactory;
 import android.media.*;
 import android.media.session.*;
 import android.os.*;
-import org.json.*;
 import java.io.*;
+import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
-import java.text.SimpleDateFormat;
+import org.json.*;
 
 /** Player state and MediaPlayer live on the main looper. Only inference runs on the worker. */
 public final class Reader extends Service {
-    static volatile Reader active;
-    static volatile String error="", progress="";
-    static volatile int batch;
-    static final LinkedBlockingDeque<Runnable> jobs=new LinkedBlockingDeque<>();
-    static volatile Voice voice;
-    static void warm(Context ctx){
-        if(voice!=null)return;
-        Context app=ctx.getApplicationContext();
-        jobs.addLast(()->{if(voice==null)try{voice=new Voice(app);}catch(Exception e){fail(e);}});
-    }
-    static {
-        Thread worker=new Thread(()->{
-            while(true)try{jobs.take().run();}catch(Exception ex){fail(ex);}
-        },"EMA");
-        worker.start();
-    }
-    static void fail(Exception e){android.util.Log.e("Dinle","Ses",e);error="Ses üretilemedi. "+e.getClass().getSimpleName();}
-    final Handler main=new Handler(Looper.getMainLooper());
-    SharedPreferences prefs;
-    MediaSession session;
-    AudioManager am;
-    AudioFocusRequest focus;
-    PowerManager.WakeLock wake;
-    MediaPlayer player;
-    File dir;
-    JSONObject book;
-    JSONArray parts,chapters;
-    String id="";
-    volatile int gen; int i,offset;
-    boolean running,buffering,focusPaused,stopAtEnd;
-    long sleep,lastTick;
-    float speed;
-    JSONArray timings=new JSONArray();
-    static String day(){return new SimpleDateFormat("yyyyMMdd",Locale.ROOT).format(new Date());}
-    final BroadcastReceiver unplug=new BroadcastReceiver(){
-        public void onReceive(Context c,Intent intent){pause();}
-    };
-    static File audio(File d,int n){return new File(d,n+".wav");}
-    static JSONObject render(Context c,File d,JSONArray lines,int n)throws Exception{
-        File file=audio(d,n);
-        if(file.exists()&&new File(d,n+".time").exists())return Books.read(d,n+".time");
-        if(voice==null)voice=new Voice(c);
-        File temp=new File(d,n+".part");
-        if(d.getUsableSpace()<32000000)throw new IOException("Depolama alanı yetersiz");
-        int[] ends=voice.create(lines.getJSONObject(n).getString("s"),temp);
-        JSONObject result=new JSONObject().put("ends",new JSONArray(ends));
-        Books.write(d,n+".time",result);
-        if(!temp.renameTo(file))throw new IOException("Ses saklanamadı");
-        return result;
-    }
-    static void prepare(Context ctx,File d,JSONArray lines,int from,int to){
-        int tag=++batch;
-        class Task implements Runnable{
-            int n=from;
-            public void run(){
-                if(batch!=tag)return;
-                if(n>=to){progress="";error="Bölüm hazır";return;}
-                try{
-                    progress="Bölüm hazırlanıyor · "+(n-from+1)+"/"+(to-from);
-                    render(ctx,d,lines,n++);
-                    jobs.addLast(this);
-                }catch(Exception e){progress="";fail(e);}
+  static volatile Reader active;
+  static volatile String error = "", progress = "";
+  static volatile int batch;
+  static final LinkedBlockingDeque<Runnable> jobs = new LinkedBlockingDeque<>();
+  static volatile Voice voice;
+
+  static void warm(Context ctx) {
+    if (voice != null) return;
+    Context app = ctx.getApplicationContext();
+    jobs.addLast(
+        () -> {
+          if (voice == null)
+            try {
+              voice = new Voice(app);
+            } catch (Exception e) {
+              fail(e);
             }
-        }
-        jobs.addLast(new Task());
-    }
-    public IBinder onBind(Intent intent){return null;}
-    public void onCreate(){
-        super.onCreate(); active=this;prefs=getSharedPreferences("reader",0);
-        speed=prefs.getFloat("speed",1f);
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("play","Dinleme",NotificationManager.IMPORTANCE_LOW));
-        wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"dinle:voice");
-        wake.setReferenceCounted(false);
-        am=getSystemService(AudioManager.class);
-        focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes()).setOnAudioFocusChangeListener(change->{
-            if(change<0){boolean was=running;focusPaused=change!=AudioManager.AUDIOFOCUS_LOSS;pause();focusPaused=was&&change!=AudioManager.AUDIOFOCUS_LOSS;}
-            else if(change==AudioManager.AUDIOFOCUS_GAIN&&focusPaused){focusPaused=false;play();}
-        }).build();
-        if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),RECEIVER_NOT_EXPORTED);
-        else registerReceiver(unplug,new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
-        session=new MediaSession(this,"Dinle");
-        session.setCallback(new MediaSession.Callback(){
-            public void onPlay(){play();}
-            public void onPause(){pause();}
-            public void onStop(){pause();stopSelf();}
-            public void onSkipToNext(){skip(15000);}
-            public void onSkipToPrevious(){skip(-15000);}
-            public void onFastForward(){skip(15000);}
-            public void onRewind(){skip(-15000);}
-            public void onSeekTo(long ms){move(i,(int)ms);}
         });
-        session.setActive(true);lastTick=SystemClock.elapsedRealtime();main.postDelayed(tick,500);
-    }
-    AudioAttributes attributes(){return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();}
-    final Runnable tick=new Runnable(){
-        public void run(){
-            long now=SystemClock.elapsedRealtime();
-            if(running&&!buffering&&player!=null){
-                String key="day"+day();
-                prefs.edit().putLong(key,prefs.getLong(key,0)+Math.min(1000,now-lastTick)).apply();
-                save();
-            }
-            lastTick=now;
-            if(sleep>0&&now>=sleep){sleep=0;pause();}
-            main.postDelayed(this,1000);
-        }
-    };
-    int position(){return player==null?offset:player.getCurrentPosition();}
-    void save(){
-        if(id.isEmpty())return;
-        prefs.edit().putInt(id+"i",i).putInt(id+"ms",position()).putLong(id+"at",System.currentTimeMillis()).apply();
-    }
-    void release(){
-        if(player!=null){offset=position();player.release();player=null;}
-        if(wake.isHeld())wake.release();
-        gen++;buffering=false;
-    }
-    void pause(){
-        if(!focusPaused)am.abandonAudioFocusRequest(focus);
-        focusPaused=false;running=false;release();save();notifyState();stopForeground(STOP_FOREGROUND_DETACH);
-    }
-    public void onDestroy(){
-        active=null;running=false;release();save();main.removeCallbacksAndMessages(null);
-        unregisterReceiver(unplug);am.abandonAudioFocusRequest(focus);session.release();getSystemService(NotificationManager.class).cancel(7);super.onDestroy();
-    }
-    public int onStartCommand(Intent intent,int flags,int start){
-        startForeground(7,notification());
-        try{
-            String action=intent.getAction();
-            if("pause".equals(action)){pause();return START_NOT_STICKY;}
-            if("back".equals(action)||"forward".equals(action)){skip("back".equals(action)?-15000:15000);return START_NOT_STICKY;}
-            String next=intent.getStringExtra("id");
-            boolean switched=next!=null&&!next.equals(id);
-            if(switched){
-                save();release();running=false;
-                dir=Books.folder(this,next);
-                book=Books.read(dir,"meta");parts=Books.read(dir,"text").getJSONArray("parts");chapters=book.getJSONArray("chapters");
-                id=next;i=prefs.getInt(id+"i",0);offset=prefs.getInt(id+"ms",0);
-                if(prefs.getBoolean(id+"done",false)){i=0;offset=0;}
-                else if(System.currentTimeMillis()-prefs.getLong(id+"at",0)>1800000)offset=Math.max(0,offset-5000);
-                stopAtEnd=false;
-            }
-            if(id.isEmpty()){stopSelf();return START_NOT_STICKY;}
-            if(!switched&&!running&&!intent.hasExtra("index")&&System.currentTimeMillis()-prefs.getLong(id+"at",0)>1800000)offset=Math.max(0,offset-5000);
-            if(intent.hasExtra("index")){release();i=Math.max(0,Math.min(parts.length()-1,intent.getIntExtra("index",0)));offset=Math.max(0,intent.getIntExtra("ms",0));}
-            if(intent.getIntExtra("ms",0)==-2){stopAtEnd=true;sleep=0;}
-            play();
-        }catch(Exception ex){fail(ex);stopSelf();}
-        return START_NOT_STICKY;
-    }
-    void play(){
-        if(id.isEmpty())return;
-        if(am.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){error="Ses başka bir uygulama tarafından kullanılıyor";pause();return;}
-        if(prefs.getBoolean(id+"done",false)&&i==parts.length()-1&&offset==0){i=0;offset=0;}
-        running=true;prefs.edit().putBoolean(id+"done",false).putString("last",id).apply();
-        startForeground(7,notification());load();
-    }
-    void move(int index,int ms){
-        release();i=index;offset=ms;save();
-        if(running)load();else notifyState();
-    }
-    int length(int k){File f=audio(dir,k);return f.exists()?(int)((f.length()-44)/96):parts.optJSONObject(k).optInt("ms");}
-    void skip(int delta){
-        if(parts==null)return;
-        int k=i,v=position()+delta;
-        while(v<0&&k>0)v+=length(--k);
-        while(k<parts.length()-1&&v>=length(k))v-=length(k++);
-        move(k,Math.max(0,Math.min(length(k)-1,v)));
-    }
-    void load(){
-        release();int version=gen,at=i;File folder=dir;JSONArray lines=parts;
-        buffering=true;timings=new JSONArray();wake.acquire(120000);save();notifyState();
-        jobs.addFirst(()->{
-            if(version!=gen)return;
-            try{
-                JSONObject generated=render(getApplicationContext(),folder,lines,at);
-                main.post(()->{
-                    if(version!=gen)return;
-                    try{
-                        timings=generated.getJSONArray("ends");
-                        MediaPlayer p=new MediaPlayer();player=p;
-                        p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-                        p.setDataSource(audio(folder,at).getPath());p.prepare();
-                        p.setOnCompletionListener(mp->{if(version==gen)advance();});
-                        p.setOnErrorListener((mp,a,b)->{if(version==gen){error="Ses oynatılamadı";pause();}return true;});
-                        if(offset>0)p.seekTo(Math.min(offset,p.getDuration()-1),MediaPlayer.SEEK_CLOSEST);
-                        p.setPlaybackParams(p.getPlaybackParams().setSpeed(speed));p.start();
-                        buffering=false;notifyState();
-                    }catch(Exception ex){fail(ex);pause();}
-                });
-                for(int j=at+1;j<Math.min(at+4,lines.length());j++){
-                    int ahead=j;
-                    jobs.addLast(()->{
-                        if(version==gen)try{render(getApplicationContext(),folder,lines,ahead);}catch(Exception ex){android.util.Log.w("Dinle","Ön hazırlık",ex);}
-                    });
+  }
+
+  static {
+    Thread worker =
+        new Thread(
+            () -> {
+              while (true)
+                try {
+                  jobs.take().run();
+                } catch (Exception ex) {
+                  fail(ex);
                 }
-            }catch(Exception ex){main.post(()->{if(version==gen){fail(ex);pause();}});}
-        });
-    }
-    void advance(){
-        release();offset=0;
-        if(i+1>=parts.length()){
-            prefs.edit().putBoolean(id+"done",true).putString(id+"finish",day()).apply();
-            stopAtEnd=false;pause();return;
+            },
+            "EMA");
+    worker.start();
+  }
+
+  static void fail(Exception e) {
+    android.util.Log.e("Dinle", "Ses", e);
+    error = "Ses üretilemedi. " + e.getClass().getSimpleName();
+  }
+
+  final Handler main = new Handler(Looper.getMainLooper());
+  SharedPreferences prefs;
+  MediaSession session;
+  AudioManager am;
+  AudioFocusRequest focus;
+  PowerManager.WakeLock wake;
+  MediaPlayer player;
+  File dir;
+  JSONObject book;
+  JSONArray parts, chapters;
+  String id = "";
+  volatile int gen;
+  int i, offset;
+  boolean running, buffering, focusPaused, stopAtEnd;
+  long sleep, lastTick;
+  float speed;
+  JSONArray timings = new JSONArray();
+
+  static String day() {
+    return new SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(new Date());
+  }
+
+  final BroadcastReceiver unplug =
+      new BroadcastReceiver() {
+        public void onReceive(Context c, Intent intent) {
+          pause();
         }
-        i++;
-        if(stopAtEnd)for(int j=0;j<chapters.length();j++)if(chapters.optJSONObject(j).optInt("i")==i){stopAtEnd=false;pause();return;}
-        load();
+      };
+
+  static File audio(File d, int n) {
+    return new File(d, n + ".wav");
+  }
+
+  static JSONObject render(Context c, File d, JSONArray lines, int n) throws Exception {
+    File file = audio(d, n);
+    if (file.exists() && new File(d, n + ".time").exists()) return Books.read(d, n + ".time");
+    if (voice == null) voice = new Voice(c);
+    File temp = new File(d, n + ".part");
+    if (d.getUsableSpace() < 32000000) throw new IOException("Depolama alanı yetersiz");
+    int[] ends = voice.create(lines.getJSONObject(n).getString("s"), temp);
+    JSONObject result = new JSONObject().put("ends", new JSONArray(ends));
+    Books.write(d, n + ".time", result);
+    if (!temp.renameTo(file)) throw new IOException("Ses saklanamadı");
+    return result;
+  }
+
+  static void prepare(Context ctx, File d, JSONArray lines, int from, int to) {
+    int tag = ++batch;
+    class Task implements Runnable {
+      int n = from;
+
+      public void run() {
+        if (batch != tag) return;
+        if (n >= to) {
+          progress = "";
+          error = "Bölüm hazır";
+          return;
+        }
+        try {
+          progress = "Bölüm hazırlanıyor · " + (n - from + 1) + "/" + (to - from);
+          render(ctx, d, lines, n++);
+          jobs.addLast(this);
+        } catch (Exception e) {
+          progress = "";
+          fail(e);
+        }
+      }
     }
-    void changeSpeed(float s){
-        speed=s;prefs.edit().putFloat("speed",s).apply();
-        if(player!=null)player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));
-        notifyState();
+    jobs.addLast(new Task());
+  }
+
+  public IBinder onBind(Intent intent) {
+    return null;
+  }
+
+  public void onCreate() {
+    super.onCreate();
+    active = this;
+    prefs = getSharedPreferences("reader", 0);
+    speed = prefs.getFloat("speed", 1f);
+    getSystemService(NotificationManager.class)
+        .createNotificationChannel(
+            new NotificationChannel("play", "Dinleme", NotificationManager.IMPORTANCE_LOW));
+    wake =
+        getSystemService(PowerManager.class)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dinle:voice");
+    wake.setReferenceCounted(false);
+    am = getSystemService(AudioManager.class);
+    focus =
+        new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes())
+            .setOnAudioFocusChangeListener(
+                change -> {
+                  if (change < 0) {
+                    boolean was = running;
+                    focusPaused = change != AudioManager.AUDIOFOCUS_LOSS;
+                    pause();
+                    focusPaused = was && change != AudioManager.AUDIOFOCUS_LOSS;
+                  } else if (change == AudioManager.AUDIOFOCUS_GAIN && focusPaused) {
+                    focusPaused = false;
+                    play();
+                  }
+                })
+            .build();
+    if (Build.VERSION.SDK_INT >= 33)
+      registerReceiver(
+          unplug,
+          new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+          RECEIVER_NOT_EXPORTED);
+    else registerReceiver(unplug, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+    session = new MediaSession(this, "Dinle");
+    session.setCallback(
+        new MediaSession.Callback() {
+          public void onPlay() {
+            play();
+          }
+
+          public void onPause() {
+            pause();
+          }
+
+          public void onStop() {
+            pause();
+            stopSelf();
+          }
+
+          public void onSkipToNext() {
+            skip(15000);
+          }
+
+          public void onSkipToPrevious() {
+            skip(-15000);
+          }
+
+          public void onFastForward() {
+            skip(15000);
+          }
+
+          public void onRewind() {
+            skip(-15000);
+          }
+
+          public void onSeekTo(long ms) {
+            move(i, (int) ms);
+          }
+        });
+    session.setActive(true);
+    lastTick = SystemClock.elapsedRealtime();
+    main.postDelayed(tick, 500);
+  }
+
+  AudioAttributes attributes() {
+    return new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build();
+  }
+
+  final Runnable tick =
+      new Runnable() {
+        public void run() {
+          long now = SystemClock.elapsedRealtime();
+          if (running && !buffering && player != null) {
+            String key = "day" + day();
+            prefs
+                .edit()
+                .putLong(key, prefs.getLong(key, 0) + Math.min(1000, now - lastTick))
+                .apply();
+            save();
+          }
+          lastTick = now;
+          if (sleep > 0 && now >= sleep) {
+            sleep = 0;
+            pause();
+          }
+          main.postDelayed(this, 1000);
+        }
+      };
+
+  int position() {
+    return player == null ? offset : player.getCurrentPosition();
+  }
+
+  void save() {
+    if (id.isEmpty()) return;
+    prefs
+        .edit()
+        .putInt(id + "i", i)
+        .putInt(id + "ms", position())
+        .putLong(id + "at", System.currentTimeMillis())
+        .apply();
+  }
+
+  void release() {
+    if (player != null) {
+      offset = position();
+      player.release();
+      player = null;
     }
-    PendingIntent command(String a){
-        return PendingIntent.getService(this,0,new Intent(this,Reader.class).setAction(a),PendingIntent.FLAG_IMMUTABLE);
+    if (wake.isHeld()) wake.release();
+    gen++;
+    buffering = false;
+  }
+
+  void pause() {
+    if (!focusPaused) am.abandonAudioFocusRequest(focus);
+    focusPaused = false;
+    running = false;
+    release();
+    save();
+    notifyState();
+    stopForeground(STOP_FOREGROUND_DETACH);
+  }
+
+  public void onDestroy() {
+    active = null;
+    running = false;
+    release();
+    save();
+    main.removeCallbacksAndMessages(null);
+    unregisterReceiver(unplug);
+    am.abandonAudioFocusRequest(focus);
+    session.release();
+    getSystemService(NotificationManager.class).cancel(7);
+    super.onDestroy();
+  }
+
+  public int onStartCommand(Intent intent, int flags, int start) {
+    startForeground(7, notification());
+    try {
+      String action = intent.getAction();
+      if ("pause".equals(action)) {
+        pause();
+        return START_NOT_STICKY;
+      }
+      if ("back".equals(action) || "forward".equals(action)) {
+        skip("back".equals(action) ? -15000 : 15000);
+        return START_NOT_STICKY;
+      }
+      String next = intent.getStringExtra("id");
+      boolean switched = next != null && !next.equals(id);
+      if (switched) {
+        save();
+        release();
+        running = false;
+        dir = Books.folder(this, next);
+        book = Books.read(dir, "meta");
+        parts = Books.read(dir, "text").getJSONArray("parts");
+        chapters = book.getJSONArray("chapters");
+        id = next;
+        i = prefs.getInt(id + "i", 0);
+        offset = prefs.getInt(id + "ms", 0);
+        if (prefs.getBoolean(id + "done", false)) {
+          i = 0;
+          offset = 0;
+        } else if (System.currentTimeMillis() - prefs.getLong(id + "at", 0) > 1800000)
+          offset = Math.max(0, offset - 5000);
+        stopAtEnd = false;
+      }
+      if (id.isEmpty()) {
+        stopSelf();
+        return START_NOT_STICKY;
+      }
+      if (!switched
+          && !running
+          && !intent.hasExtra("index")
+          && System.currentTimeMillis() - prefs.getLong(id + "at", 0) > 1800000)
+        offset = Math.max(0, offset - 5000);
+      if (intent.hasExtra("index")) {
+        release();
+        i = Math.max(0, Math.min(parts.length() - 1, intent.getIntExtra("index", 0)));
+        offset = Math.max(0, intent.getIntExtra("ms", 0));
+      }
+      if (intent.getIntExtra("ms", 0) == -2) {
+        stopAtEnd = true;
+        sleep = 0;
+      }
+      play();
+    } catch (Exception ex) {
+      fail(ex);
+      stopSelf();
     }
-    Notification notification(){
-        PendingIntent open=PendingIntent.getActivity(this,0,getPackageManager().getLaunchIntentForPackage(getPackageName()),PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"play").setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(book==null?"Dinle Bi’ Sayfa":book.optString("title")).setContentIntent(open)
-            .setContentText(buffering?"Ses hazırlanıyor…":book==null?"":book.optString("author"))
-            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2))
-            .addAction(android.R.drawable.ic_media_rew,"15 sn geri",command("back"))
-            .addAction(running?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,running?"Duraklat":"Dinle",command(running?"pause":"play"))
-            .addAction(android.R.drawable.ic_media_ff,"15 sn ileri",command("forward")).setOnlyAlertOnce(true).build();
+    return START_NOT_STICKY;
+  }
+
+  void play() {
+    if (id.isEmpty()) return;
+    if (am.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+      error = "Ses başka bir uygulama tarafından kullanılıyor";
+      pause();
+      return;
     }
-    void notifyState(){
-        if(book==null)return;
-        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,book.optString("title"))
-            .putString(MediaMetadata.METADATA_KEY_ARTIST,book.optString("author")).putLong(MediaMetadata.METADATA_KEY_DURATION,length(i)).build());
-        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO)
-            .setState(buffering?PlaybackState.STATE_BUFFERING:running?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,position(),speed).build());
-        getSystemService(NotificationManager.class).notify(7,notification());
+    if (prefs.getBoolean(id + "done", false) && i == parts.length() - 1 && offset == 0) {
+      i = 0;
+      offset = 0;
     }
+    running = true;
+    prefs.edit().putBoolean(id + "done", false).putString("last", id).apply();
+    startForeground(7, notification());
+    load();
+  }
+
+  void move(int index, int ms) {
+    release();
+    i = index;
+    offset = ms;
+    save();
+    if (running) load();
+    else notifyState();
+  }
+
+  int length(int k) {
+    File f = audio(dir, k);
+    return f.exists() ? (int) ((f.length() - 44) / 96) : parts.optJSONObject(k).optInt("ms");
+  }
+
+  void skip(int delta) {
+    if (parts == null) return;
+    int k = i, v = position() + delta;
+    while (v < 0 && k > 0) v += length(--k);
+    while (k < parts.length() - 1 && v >= length(k)) v -= length(k++);
+    move(k, Math.max(0, Math.min(length(k) - 1, v)));
+  }
+
+  void load() {
+    release();
+    int version = gen, at = i;
+    File folder = dir;
+    JSONArray lines = parts;
+    buffering = true;
+    timings = new JSONArray();
+    wake.acquire(120000);
+    save();
+    notifyState();
+    jobs.addFirst(
+        () -> {
+          if (version != gen) return;
+          try {
+            JSONObject generated = render(getApplicationContext(), folder, lines, at);
+            main.post(
+                () -> {
+                  if (version != gen) return;
+                  try {
+                    timings = generated.getJSONArray("ends");
+                    MediaPlayer p = new MediaPlayer();
+                    player = p;
+                    p.setAudioAttributes(attributes());
+                    p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+                    p.setDataSource(audio(folder, at).getPath());
+                    p.prepare();
+                    p.setOnCompletionListener(
+                        mp -> {
+                          if (version == gen) advance();
+                        });
+                    p.setOnErrorListener(
+                        (mp, a, b) -> {
+                          if (version == gen) {
+                            error = "Ses oynatılamadı";
+                            pause();
+                          }
+                          return true;
+                        });
+                    if (offset > 0)
+                      p.seekTo(Math.min(offset, p.getDuration() - 1), MediaPlayer.SEEK_CLOSEST);
+                    p.setPlaybackParams(p.getPlaybackParams().setSpeed(speed));
+                    p.start();
+                    buffering = false;
+                    notifyState();
+                  } catch (Exception ex) {
+                    fail(ex);
+                    pause();
+                  }
+                });
+            for (int j = at + 1; j < Math.min(at + 4, lines.length()); j++) {
+              int ahead = j;
+              jobs.addLast(
+                  () -> {
+                    if (version == gen)
+                      try {
+                        render(getApplicationContext(), folder, lines, ahead);
+                      } catch (Exception ex) {
+                        android.util.Log.w("Dinle", "Ön hazırlık", ex);
+                      }
+                  });
+            }
+          } catch (Exception ex) {
+            main.post(
+                () -> {
+                  if (version == gen) {
+                    fail(ex);
+                    pause();
+                  }
+                });
+          }
+        });
+  }
+
+  void advance() {
+    release();
+    offset = 0;
+    if (i + 1 >= parts.length()) {
+      prefs.edit().putBoolean(id + "done", true).putString(id + "finish", day()).apply();
+      stopAtEnd = false;
+      pause();
+      return;
+    }
+    i++;
+    if (stopAtEnd)
+      for (int j = 0; j < chapters.length(); j++)
+        if (chapters.optJSONObject(j).optInt("i") == i) {
+          stopAtEnd = false;
+          pause();
+          return;
+        }
+    load();
+  }
+
+  void changeSpeed(float s) {
+    speed = s;
+    prefs.edit().putFloat("speed", s).apply();
+    if (player != null) player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));
+    notifyState();
+  }
+
+  PendingIntent command(String a) {
+    return PendingIntent.getService(
+        this, 0, new Intent(this, Reader.class).setAction(a), PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  Notification notification() {
+    PendingIntent open =
+        PendingIntent.getActivity(
+            this,
+            0,
+            getPackageManager().getLaunchIntentForPackage(getPackageName()),
+            PendingIntent.FLAG_IMMUTABLE);
+    return new Notification.Builder(this, "play")
+        .setSmallIcon(android.R.drawable.ic_media_play)
+        .setContentTitle(book == null ? "Dinle Bi’ Sayfa" : book.optString("title"))
+        .setContentIntent(open)
+        .setContentText(
+            buffering ? "Ses hazırlanıyor…" : book == null ? "" : book.optString("author"))
+        .setStyle(
+            new Notification.MediaStyle()
+                .setMediaSession(session.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2))
+        .addAction(android.R.drawable.ic_media_rew, "15 sn geri", command("back"))
+        .addAction(
+            running ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+            running ? "Duraklat" : "Dinle",
+            command(running ? "pause" : "play"))
+        .addAction(android.R.drawable.ic_media_ff, "15 sn ileri", command("forward"))
+        .setOnlyAlertOnce(true)
+        .build();
+  }
+
+  void notifyState() {
+    if (book == null) return;
+    session.setMetadata(
+        new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, book.optString("title"))
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, book.optString("author"))
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, length(i))
+            .build());
+    session.setPlaybackState(
+        new PlaybackState.Builder()
+            .setActions(
+                PlaybackState.ACTION_PLAY_PAUSE
+                    | PlaybackState.ACTION_PLAY
+                    | PlaybackState.ACTION_PAUSE
+                    | PlaybackState.ACTION_STOP
+                    | PlaybackState.ACTION_SKIP_TO_NEXT
+                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_SEEK_TO)
+            .setState(
+                buffering
+                    ? PlaybackState.STATE_BUFFERING
+                    : running ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                position(),
+                speed)
+            .build());
+    getSystemService(NotificationManager.class).notify(7, notification());
+  }
 }
