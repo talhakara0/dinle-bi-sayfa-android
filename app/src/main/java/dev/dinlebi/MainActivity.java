@@ -17,6 +17,7 @@ public final class MainActivity extends Activity {
   WebView web;
   Shelf shelf;
   boolean backgrounded;
+  ImportPanel importing;
   SharedPreferences prefs;
   final ExecutorService disk = Executors.newSingleThreadExecutor();
   String editing = "", recordingId = "";
@@ -159,6 +160,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     if (shelf != null
+        && importing == null
         && backgrounded
         && !markedStopped()
         && WebView.getCurrentWebViewPackage() != null) {
@@ -190,7 +192,10 @@ public final class MainActivity extends Activity {
   }
 
   void message(String t) {
-    js("toast(" + JSONObject.quote(t) + ")");
+    runOnUiThread(() -> {
+      if (shelf != null) android.widget.Toast.makeText(this,t,android.widget.Toast.LENGTH_LONG).show();
+      else js("toast(" + JSONObject.quote(t) + ")");
+    });
   }
 
   protected void onNewIntent(Intent intent) {
@@ -215,28 +220,63 @@ public final class MainActivity extends Activity {
       if (many != null) files.addAll(many);
     }
     files.remove(null);
-    disk.execute(
-        () -> {
-          int n = 0;
-          String last = "";
-          for (Uri u : files)
-            try {
-              js(
-                  "busy("
-                      + JSONObject.quote("PDF okunuyor · " + (++n) + " / " + files.size())
-                      + ")");
-              last = Books.add(this, u).getName();
-            } catch (Exception e) {
-              android.util.Log.e("Dinle", "PDF", e);
-              message(
-                  e instanceof IOException
-                          && e.getMessage() != null
-                          && e.getMessage().startsWith("Metin")
-                      ? e.getMessage()
-                      : "PDF açılamadı. Dosya iznini, şifreyi ve biçimi kontrol et.");
-            }
-          js("imported(" + JSONObject.quote(last) + "," + files.size() + ")");
-        });
+    if (files.isEmpty()) { message("Dosya seçilemedi. PDF ekle ile tekrar deneyin."); return; }
+    setIntent(new Intent(Intent.ACTION_MAIN));
+    if (importing != null) {
+      message("Önce devam eden yüklemenin bitmesini bekleyin.");
+      return;
+    }
+    ImportPanel panel = new ImportPanel(this);
+    importing = panel;
+    panel.dialog.setOnDismissListener(d -> { if (importing == panel) importing = null; });
+    disk.execute(() -> {
+      int n = 0, added = 0, duplicates = 0;
+      String last = "";
+      ArrayList<String> errors = new ArrayList<>();
+      for (Uri u : files) {
+        if (panel.cancelled) break;
+        int index = ++n;
+        String title = Books.name(this,u);
+        try {
+          File result = Books.add(this,u,
+              (pct, label, info) -> panel.update(title,index,files.size(),pct,label,info));
+          if (result == null) duplicates++;
+          else { last = result.getName(); added++; }
+          panel.update(title,index,files.size(),100,
+              result == null ? "Zaten kitaplıkta" : "Kitap eklendi", "");
+        } catch (CancellationException stopped) {
+          break;
+        } catch (Exception e) {
+          android.util.Log.e("Dinle", "PDF", e);
+          String reason = e instanceof com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+              ? "Şifre korumalı PDF. Şifresiz bir kopyasını seçin."
+              : e instanceof SecurityException ? "Erişim izni yok. Dosyayı yeniden seçin."
+              : e.getMessage() != null && e.getMessage().startsWith("Metin") ? e.getMessage()
+              : "PDF okunamadı. Dosyanın açılabildiğini ve boş olmadığını kontrol edin.";
+          errors.add(title + " · " + reason);
+        }
+      }
+      final int count = added, skipped = duplicates;
+      final String saved = last;
+      runOnUiThread(() -> {
+        if (isDestroyed() || isFinishing()) return;
+        if (count > 0 || skipped > 0)
+          js("imported(" + JSONObject.quote(saved) + "," + files.size() + ")");
+        if (panel.cancelled || !errors.isEmpty() || skipped > 0 || files.size() > 1) {
+          String summary = panel.cancelled ? "Yükleme iptal edildi" :
+              files.size()==1 && skipped>0 ? "Bu kitap zaten kitaplığında" :
+              files.size()==1 ? "Kitap eklenemedi" : "Yükleme sonucu";
+          String details = files.size()>1 ? count+" eklendi · "+skipped+" zaten var · "+errors.size()+" hata" :
+              skipped>0 ? "İkinci bir kopya oluşturulmadı. Kaldığın yer ve notların korundu." :
+              panel.cancelled ? (count>0 ? "Kitap kaydedildi." : "PDF dosyan değişmedi.") : "";
+          for (String error : errors) details += (details.isEmpty() ? "" : "\n\n") + error;
+          panel.result(summary,details);
+        } else {
+          panel.finished = true;
+          panel.card.postDelayed(() -> { if (!isDestroyed()) panel.dialog.dismiss(); },350);
+        }
+      });
+    });
   }
 
   protected void onActivityResult(int req, int result, Intent data) {
@@ -269,6 +309,10 @@ public final class MainActivity extends Activity {
   }
 
   protected void onDestroy() {
+    if (importing != null) {
+      importing.cancelled = true;
+      importing.dialog.dismiss();
+    }
     if (note != null) note.release();
     disk.shutdown();
     if (web != null) web.destroy();

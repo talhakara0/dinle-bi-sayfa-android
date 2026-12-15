@@ -55,9 +55,6 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ($("#toast").textContent = ""), 3300);
 }
-function busy(t) {
-  $("#busy").textContent = t;
-}
 function paint() {
   lucide.createIcons();
 }
@@ -158,7 +155,7 @@ function home() {
       s +
       empty(
         "İlk kitabını ekle",
-        "PDF’ni seç. Kitabın ve sesin bu cihazda kalır.",
+        "Metni seçilebilen bir PDF ekle. Kitabın ve sesi telefonunda kalır.",
         true,
       )
     );
@@ -339,17 +336,16 @@ function navigate(p) {
   render();
 }
 function imported(id, n) {
-  busy("");
   query = "";
   filter = "Tümü";
   navigate("library");
-  if (id && n === 1) edit(find(id));
+  if (id && n === 1 && find(id)) edit(find(id), true);
 }
-function edit(b) {
+function edit(b, added = false) {
   draft = { ...b };
   show(
     "edit",
-    "Kitap bilgileri",
+    added ? "Kitap eklendi" : "Kitap bilgileri",
     '<div class="col"><div class="preview">' +
       cover(draft) +
       '</div><label>Kitap adı<input id="title" maxlength="160" value="' +

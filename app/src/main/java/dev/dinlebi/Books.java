@@ -60,7 +60,13 @@ final class Books {
     return in;
   }
 
-  static File add(Context c, Uri uri) throws Exception {
+  interface Progress {
+    void show(int value, String stage, String detail);
+  }
+
+  static File add(Context c, Uri uri, Progress progress) throws Exception {
+    progress.show(1, "PDF kopyalanıyor", "Dosya bu cihazda işlenir.");
+    File staging = null;
     File tmp = File.createTempFile("import", ".pdf", c.getCacheDir());
     try {
       MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -69,17 +75,20 @@ final class Books {
         byte[] buf = new byte[65536];
         int n;
         while ((n = in.read(buf)) != -1) {
+          if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
           md.update(buf, 0, n);
           out.write(buf, 0, n);
         }
       }
       StringBuilder hash = new StringBuilder();
       for (byte b : md.digest()) hash.append(String.format(Locale.ROOT, "%02x", b & 255));
-      File dir = folder(c, hash.toString());
-      if (new File(dir, "meta").exists()) return dir;
-      dir.mkdirs();
+      File target = folder(c, hash.toString());
+      if (new File(target, "meta").exists()) return null;
+      progress.show(4, "PDF açılıyor", "Sayfalar ve bölümler kontrol ediliyor.");
+      File dir = java.nio.file.Files.createTempDirectory(c.getFilesDir().toPath(), "incoming-").toFile();
+      staging = dir;
       JSONObject meta =
-          new JSONObject().put("id", dir.getName()).put("added", System.currentTimeMillis());
+          new JSONObject().put("id", target.getName()).put("added", System.currentTimeMillis());
       JSONArray parts = new JSONArray(), chapters = new JSONArray();
       TreeMap<Integer, String> outline = new TreeMap<>();
       int firstLength = 0;
@@ -112,48 +121,64 @@ final class Books {
           } catch (Exception ignored) {
           }
         boolean headings = outline.isEmpty();
-        PDFTextStripper stripper = new PDFTextStripper();
         int pages = doc.getNumberOfPages();
         meta.put("pages", pages);
-        for (int i = 0; i < pages; i++) {
-          stripper.setStartPage(i + 1);
-          stripper.setEndPage(i + 1);
-          String raw = stripper.getText(doc).replaceAll("(?m)^\\s*[0-9]{1,5}\\s*$", "").trim();
-          if (i == 0) {
-            firstLength = raw.length();
-            embedded(doc, dir, firstLength);
-          }
-          String head = raw.split("\\R", 2)[0].trim();
-          if (i == 0
-              && head.length() > 5
-              && head.length() < 90
-              && title.equals(name(c, uri))
-              && !head.endsWith(".")) meta.put("title", head);
-          if (headings
-              && head.length() < 95
-              && head.matches(
-                  "(?iu)^(?:(?:birinci|ikinci|üçüncü|dördüncü|beşinci|[ivxlcdm0-9]+)[."
-                      + " ]+)?(?:bölüm|kısım|chapter|önsöz|giriş|sonsöz)\\b.*"))
-            outline.put(i, head);
-          if (outline.containsKey(i)) chapter(chapters, parts.length(), outline.get(i));
-          String text = raw.replaceAll("-\\s*\\R(?=\\p{Ll})", "").replaceAll("\\s+", " ");
-          for (int start = 0; start < text.length(); ) {
-            int end = Narration.cut(text, start);
-            String piece = text.substring(start, end).trim();
-            start = end;
-            while (start < text.length() && text.charAt(start) == ' ') start++;
-            String norm = Voice.normalize(piece);
-            if (norm.matches(".*[a-zçğıöşü].*"))
-              parts.put(
-                  new JSONObject()
-                      .put("s", piece)
-                      .put("p", i + 1)
-                      .put("ms", Math.max(550, norm.length() * 62)));
+        StringWriter pageText = new StringWriter();
+        final String displayName = name(c, uri);
+        final String initialTitle = title;
+        final JSONArray extractedChapters = chapters;
+        class Extract extends PDFTextStripper {
+          int firstSize;
+          Extract() throws IOException { super(); }
+          @Override public void processPage(PDPage page) throws IOException {
+            int i = getCurrentPageNo() - 1;
+            progress.show(5 + (int)(89L * i / pages), "Metin okunuyor",
+                "Sayfa " + (i + 1) + " / " + pages);
+            pageText.getBuffer().setLength(0);
+            super.processPage(page);
+            String raw = pageText.toString().replaceAll("(?m)^\\s*[0-9]{1,5}\\s*$", "").trim();
+            try {
+              if (i == 0) {
+                firstSize = raw.length();
+                embedded(doc, dir, firstSize);
+              }
+              String head = raw.split("\\R", 2)[0].trim();
+              if (i == 0
+                  && head.length() > 5
+                  && head.length() < 90
+                  && initialTitle.equals(displayName)
+                  && !head.endsWith(".")) meta.put("title", head);
+              if (headings
+                  && head.length() < 95
+                  && head.matches(
+                      "(?iu)^(?:(?:birinci|ikinci|üçüncü|dördüncü|beşinci|[ivxlcdm0-9]+)[."
+                          + " ]+)?(?:bölüm|kısım|chapter|önsöz|giriş|sonsöz)\\b.*"))
+                outline.put(i, head);
+              if (outline.containsKey(i)) chapter(extractedChapters, parts.length(), outline.get(i));
+              String text = raw.replaceAll("-\\s*\\R(?=\\p{Ll})", "").replaceAll("\\s+", " ");
+              for (int start = 0; start < text.length(); ) {
+                int end = Narration.cut(text, start);
+                String piece = text.substring(start, end).trim();
+                start = end;
+                while (start < text.length() && text.charAt(start) == ' ') start++;
+                String norm = Voice.normalize(piece);
+                if (norm.matches(".*[a-zçğıöşü].*"))
+                  parts.put(
+                      new JSONObject()
+                          .put("s", piece)
+                          .put("p", i + 1)
+                          .put("ms", Math.max(550, norm.length() * 62)));
+              }
+            } catch (JSONException e) { throw new IOException(e); }
           }
         }
+        Extract extractor = new Extract();
+        extractor.writeText(doc, pageText);
+        firstLength = extractor.firstSize;
       }
+      progress.show(94, "Bölümler düzenleniyor", "Okuma sırası oluşturuluyor.");
       if (parts.length() == 0)
-        throw new IOException("Metin bulunamadı. Taranmış PDF için önce OCR gerekiyor.");
+        throw new IOException("Metin bulunamadı. Bu PDF taranmış olabilir. Metni seçilebilen bir PDF deneyin.");
       if (chapters.length() > 0
           && chapters.getJSONObject(chapters.length() - 1).getInt("i") >= parts.length())
         chapters.remove(chapters.length() - 1);
@@ -182,16 +207,30 @@ final class Books {
       int total = 0;
       for (int j = 0; j < parts.length(); j++) total += parts.getJSONObject(j).getInt("ms");
       meta.put("count", parts.length()).put("duration", total).put("chapters", chapters);
+      progress.show(96, "Kapak hazırlanıyor", "Kitap bilgileri düzenleniyor.");
       write(dir, "text", new JSONObject().put("parts", parts));
       try {
         if (new File(dir, "page3.jpg").exists() || pageCover(tmp, dir, firstLength))
           meta.put("cover", "page");
       } catch (Exception ignored) {
       }
+      progress.show(98, "Kitaplığa kaydediliyor", "Son kontroller yapılıyor.");
       if (!tmp.renameTo(new File(dir, "book.pdf"))) throw new IOException("PDF saklanamadı");
       write(dir, "meta", meta);
-      return dir;
+      if (target.exists() && !new File(target,"meta").exists()) {
+        // Preserve leftovers from interrupted imports made by older versions.
+        if (!target.renameTo(new File(c.getCacheDir(), "partial-" + UUID.randomUUID())))
+          throw new IOException("Eski kayıt taşınamadı");
+      }
+      if (!dir.renameTo(target)) throw new IOException("PDF saklanamadı");
+      staging = null;
+      return target;
     } finally {
+      if (staging != null) {
+        File[] leftovers = staging.listFiles();
+        if (leftovers != null) for (File f : leftovers) f.delete();
+        staging.delete();
+      }
       tmp.delete();
     }
   }
