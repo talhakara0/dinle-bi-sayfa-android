@@ -683,6 +683,7 @@ function textResults() {
 }
 function voices() {
   const options = [
+    ["DFKI", "Piper Türkçe"],
     ["EMA", "EMA Lightning"],
     ["F1", "Kadın 1"],
     ["M1", "Erkek 1"],
@@ -699,14 +700,14 @@ function voices() {
           code === "EMA" ? name : code + " · " + name,
           db.speaker === code
             ? "Seçili"
-            : code === "EMA"
+            : code === "DFKI" ? "Varsayılan" : code === "EMA"
               ? "Hızlı"
               : "Supertonic 3",
         ),
       )
       .join("") +
       opt("auto", "Arka planda hazırla", db.automatic ? "Açık" : "Kapalı") +
-      '<p class="small">Oynatınca bu bölümün kalanı ve sonraki bölüm hazırlanır. Ses değişince sıra durur, hazır kayıtlar saklanır. Supertonic seslerinde bekleme olabilir ve kelime takibi yaklaşık gösterilir.</p>' +
+      '<p class="small">Oynatınca bu bölümün kalanı ve sonraki bölüm hazırlanır. Ses değişince sıra durur, hazır kayıtlar saklanır. DFKI ve Supertonic için kelime takibi yaklaşık gösterilir. DFKI Türkçe ses verisi · DFKI OT, CC BY-NC-SA 4.0.</p>' +
       opt("license", "Supertonic kullanım koşulları", "Open RAIL-M") +
       '<p class="small">F1, M1, F2 ve M2 sesleri için Ek A dahil model lisansındaki kullanım kısıtlamaları geçerlidir.</p>',
   );

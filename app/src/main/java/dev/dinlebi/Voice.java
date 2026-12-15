@@ -173,7 +173,11 @@ final class Voice {
   }
 
   static void writeWav(File file, FloatBuffer samples, int pause) throws IOException {
-    int bytes = (samples.remaining() + pause * (RATE / 1000)) * 2;
+    writeWav(file, samples, pause, RATE);
+  }
+
+  static void writeWav(File file, FloatBuffer samples, int pause, int rate) throws IOException {
+    int bytes = (samples.remaining() + pause * rate / 1000) * 2;
     ByteBuffer out = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN);
     out.putInt(0x46464952)
         .putInt(36 + bytes)
@@ -182,8 +186,8 @@ final class Voice {
         .putInt(16)
         .putShort((short) 1)
         .putShort((short) 1)
-        .putInt(RATE)
-        .putInt(RATE * 2)
+        .putInt(rate)
+        .putInt(rate * 2)
         .putShort((short) 2)
         .putShort((short) 16)
         .putInt(0x61746164)

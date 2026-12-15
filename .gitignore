@@ -13,3 +13,5 @@ local.properties
 .env*
 .DS_Store
 /app/src/main/assets/s3/
+/app/src/main/assets/dfki/
+/app/libs/sherpa-onnx-*.aar

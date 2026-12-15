@@ -402,7 +402,7 @@ public final class MainActivity extends Activity {
         for (File f : d.listFiles())
           if (f.getName().endsWith(ending)) {
             int i = Integer.parseInt(f.getName().split("\\.")[0]);
-            lines.getJSONObject(i).put("ms", (f.length() - 44) / 96).put("ready", true);
+            lines.getJSONObject(i).put("ms", Reader.durationMs(f)).put("ready", true);
           }
         return lines.toString();
       } catch (Exception e) {
@@ -558,7 +558,7 @@ public final class MainActivity extends Activity {
 
     @JavascriptInterface
     public void choose(String speaker) {
-      if (!speaker.matches("EMA|[FM][12]") || speaker.equals(Reader.speaker(MainActivity.this)))
+      if (!speaker.matches("DFKI|EMA|[FM][12]") || speaker.equals(Reader.speaker(MainActivity.this)))
         return;
       cancel();
       prefs.edit().putString("speaker", speaker).apply();

@@ -1,0 +1,7 @@
+Piper tr_TR-dfki-medium · Türkçe · 22050 Hz
+https://huggingface.co/rhasspy/piper-voices/tree/main/tr/tr_TR/dfki/medium
+DFKI OT veri kümesi · https://github.com/marytts/dfki-ot-data/
+CC BY-NC-SA 4.0 · https://creativecommons.org/licenses/by-nc-sa/4.0/
+Model ağırlıkları yeniden eğitilmedi. Sherpa-ONNX için üst veriler ve tek karakterli simge listesi eklendi.
+Sherpa-ONNX v1.13.8 · Apache 2.0 · https://github.com/k2-fsa/sherpa-onnx
+eSpeak NG · GPL-3.0-or-later · https://github.com/espeak-ng/espeak-ng

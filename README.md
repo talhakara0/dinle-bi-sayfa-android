@@ -2,7 +2,7 @@
 
 Kendi PDF kitaplarını Android cihazında Türkçe dinle. Kitaplık boş başlar. Hesap, API anahtarı, sunucu veya ayrıca model indirme gerekmez.
 
-**[Android APK indir](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.3.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
+**[Yayımlanmış APK’yı indir (0.3.0)](https://github.com/talhakara0/dinle-bi-sayfa-android/releases/latest/download/Dinle-Bi-Sayfa-0.3.0.apk)** · Android 8.0 ve üzeri · Güncel Android System WebView önerilir.
 
 ## İlk kitap
 
@@ -15,7 +15,7 @@ Kitaplıkta favoriler, devam edenler, bitenler, okunacaklar ve kendi koleksiyonl
 
 ## Ses seçimi ve ön hazırlık
 
-Oynatıcıdan **Ses** menüsünü aç. EMA Lightning ile Supertone Supertonic 3 sesleri F1, M1, F2 ve M2 çevrimdışı çalışır. Seçim bütün kitaplara uygulanır. Sesi değiştirdiğinde o anki metin parçası baştan başlar. Eski hazırlama sırası durur, tamamlanan kayıtlar ses başına ayrı saklanır.
+Oynatıcıdan **Ses** menüsünü aç. Varsayılan Piper DFKI, EMA Lightning ve Supertone Supertonic 3 sesleri F1, M1, F2 ve M2 çevrimdışı çalışır. Seçim bütün kitaplara uygulanır. Sesi değiştirdiğinde o anki metin parçası baştan başlar. Eski hazırlama sırası durur, tamamlanan kayıtlar ses başına ayrı saklanır.
 
 - **Arka planda hazırla** açıksa oynatma başladığında bu bölümün kalanı ve bir sonraki bölüm sıraya girer. Yalnızca bu bölüm seçildiğinde sonraki bölüm eklenmez. Oynatmayı duraklatsan veya ekranı kapatsan da hazırlık sürebilir.
 - **Bölümler** ekranındaki indirme simgesiyle başka bölümleri sıraya al. Alt satırda tamamlanan parça sayısı görünür. Sırayı Bölümler ekranından veya bildirimden durdurabilirsin. Üretimdeki parça tamamlanabilir. Android 13 ve üzerinde ilerlemeyi bildirimde görmek için bildirim izni ver.
@@ -35,19 +35,21 @@ Seslendirme bazı Türkçe kısaltmaları açar, seçili büyük harfli kelimele
 - Metin katmanı gerekir. Görüntü olarak taranmış belgeleri önce OCR işleminden geçir. Parolalı, çok sütunlu veya özel fontlu PDF'lerde okuma sırası ve karakterler sorunlu olabilir.
 - Bölüm algılama önce PDF yer imlerine, sonra başlıklara bakar. Bulamazsa sekiz sayfalık gruplar kullanır. Bölüm başlangıcını elle belirleyebilirsin.
 - Süreler ses üretildikçe düzeltilen tahminlerdir. Sayılar ve kısaltmalar okunurken kelime işaretlemesi kayabilir. Yüksek hızlarda tamponlama olabilir. 48 kHz tek kanallı ses saatte yaklaşık 346 MB yer kullanır. Otomatik temizleme yoktur.
-- Ses EMA Lightning veya Supertonic 3 ile yapay olarak üretilir. Model ve bağımlılık bildirimleri licenses klasöründedir.
+- Ses Piper DFKI, EMA Lightning veya Supertonic 3 ile yapay olarak üretilir. Model ve bağımlılık bildirimleri licenses klasöründedir.
 
 ## Derleme
 
-Python 3.9+, JDK 17 ve Android SDK 35 ile ANDROID_HOME değişkenini ayarla veya local.properties içinde sdk.dir belirt.
+Python 3.11, JDK 17 ve Android SDK 36 ile ANDROID_HOME değişkenini ayarla veya local.properties içinde sdk.dir belirt.
 
 ```sh
+python3 -m pip install onnx==1.23.2 piper-tts==1.9.2
 python3 scripts/models.py
+python3 scripts/dfki.py
 ./gradlew lintDebug assembleDebug
 ./gradlew installDebug
 ```
 
-Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıklarını indirir. EMA dosyaları depodadır. models.py Supertonic 3 dosyalarını sabit bir sürümden indirir ve SHA-256 ile doğrular. Kendi imzanı kullanan bir APK ile yayımlanan APK birbirinin üzerine kurulamaz. Denemeleri ayrı cihaz veya emülatörde yap.
+Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıklarını indirir. EMA dosyaları depodadır. dfki.py, Piper modelini ve Sherpa-ONNX Android kütüphanesini indirip doğrular. Debug paketi arm64-v8a cihazlar içindir. models.py Supertonic 3 dosyalarını sabit bir sürümden indirir ve SHA-256 ile doğrular. Kendi imzanı kullanan bir APK ile yayımlanan APK birbirinin üzerine kurulamaz. Denemeleri ayrı cihaz veya emülatörde yap.
 
 ## Kaynak düzeni
 
@@ -61,3 +63,13 @@ Windows'ta gradlew.bat kullan. İlk derleme Gradle ve Maven bağımlılıkların
 ## Cihaz notu
 
 UNIWA W888 / Android 11 üzerinde zorla durdurmanın hemen ardından Android System WebView ilk denemede başlamayabiliyor. Bu durumda uygulama küçük bir yerel kitaplık açar. Ana ekrana dönüp uygulamayı simgesinden yeniden açtığında tam görünüm tekrar denenir. Normal arka plan oynatması için uygulamayı zorla durdurma.
+
+## DFKI telefon denemesi
+
+Bu yerel denemede yeni kurulumun varsayılanı Piper tr_TR-dfki-medium. Debug paket adı dev.dinlebi.dfki, bağımsız kitaplık kullanır. Ses menüsü seçimleri korunur. Kelime süreleri tahminidir. Veri kümesi CC BY-NC-SA 4.0, ayrıntılar licenses/DFKI.txt içinde. Bu deneme mağaza yayını için hazırlanmadı.
+
+Yukarıdaki derleme ve kurulum adımlarından sonra bağlı Android cihazında paketi kontrol etmek için şu komutu çalıştır.
+
+```sh
+adb shell pm path dev.dinlebi.dfki
+```

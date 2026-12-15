@@ -16,13 +16,15 @@ public final class Reader extends Service {
   static volatile Reader active;
   static volatile String error = "", progress = "";
   static Supertonic studio;
+  static Dfki dfki;
   static final ExecutorService cachedPlayback = Executors.newSingleThreadExecutor();
 
   static String speaker(Context c) {
-    return c.getSharedPreferences("reader", 0).getString("speaker", "EMA");
+    return c.getSharedPreferences("reader", 0).getString("speaker", "DFKI");
   }
 
   static String suffix(String speaker) {
+    if (speaker.equals("DFKI")) return ".dfki1";
     return speaker.equals("EMA") ? ".v2" : "." + speaker + ".s3";
   }
 
@@ -30,7 +32,7 @@ public final class Reader extends Service {
   static volatile Voice voice;
 
   static void warm(Context ctx) {
-    if (voice != null) return;
+    if (!speaker(ctx).equals("EMA") || voice != null) return;
     Context app = ctx.getApplicationContext();
     jobs.addLast(
         () -> {
@@ -92,6 +94,11 @@ public final class Reader extends Service {
         }
       };
 
+  static long durationMs(File f) {
+    int hz = f.getName().endsWith(".dfki1.wav") ? 22050 : Voice.RATE;
+    return Math.max(0L, f.length() - 44) * 500 / hz;
+  }
+
   static File audio(File d, int n, String speaker) {
     return new File(d, n + suffix(speaker) + ".wav");
   }
@@ -106,7 +113,10 @@ public final class Reader extends Service {
     if (d.getUsableSpace() < 32000000) throw new IOException("Depolama alanı yetersiz");
     int[] ends;
     String line = lines.getJSONObject(n).getString("s");
-    if (speaker.equals("EMA")) {
+    if (speaker.equals("DFKI")) {
+      if (dfki == null) dfki = new Dfki(c);
+      ends = dfki.create(line, temp);
+    } else if (speaker.equals("EMA")) {
       if (voice == null) voice = new Voice(c);
       ends = voice.create(line, temp);
     } else {
@@ -389,7 +399,7 @@ public final class Reader extends Service {
 
   int length(int k) {
     File f = audio(dir, k, speaker(this));
-    return f.exists() ? (int) ((f.length() - 44) / 96) : parts.optJSONObject(k).optInt("ms");
+    return f.exists() ? (int) (Reader.durationMs(f)) : parts.optJSONObject(k).optInt("ms");
   }
 
   void skip(int delta) {
