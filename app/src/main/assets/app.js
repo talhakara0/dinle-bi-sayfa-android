@@ -50,6 +50,10 @@ const duration = (x) =>
     : Math.floor(x / 3600000)
       ? Math.floor(x / 3600000) + " sa " + (Math.floor(x / 60000) % 60) + " dk"
       : Math.floor(x / 60000) + " dk";
+function clearToast() {
+  clearTimeout(toastTimer);
+  $("#toast").textContent = "";
+}
 function toast(text) {
   $("#toast").textContent = text;
   clearTimeout(toastTimer);
@@ -195,6 +199,10 @@ function home() {
       : "")
   );
 }
+function searchKey(text) {
+  return text.toLocaleLowerCase("tr").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replaceAll("ı", "i").trim();
+}
 function result() {
   const list = books.filter(
     (b) =>
@@ -206,10 +214,7 @@ function result() {
         Okunacak: !b.at,
       })[filter] ||
         filter === "@" + b.collection) &&
-      [b.title, b.author]
-        .join(" ")
-        .toLocaleLowerCase("tr")
-        .includes(query.toLocaleLowerCase("tr")),
+      searchKey([b.title, b.author].join(" ")).includes(searchKey(query)),
   );
   return list.length
     ? '<div class="grid">' + list.map((b) => tile(b)).join("") + "</div>"
@@ -226,6 +231,7 @@ function library() {
       books.filter((b) => b.collection).map((b) => "@" + b.collection),
     ),
   ];
+  if (!filters.includes(filter)) filter = "Tümü";
   return (
     "<header><h1>Kitaplığım</h1>" +
     btn("add", ico("plus") + " PDF ekle") +
@@ -235,7 +241,8 @@ function library() {
         ico("search") +
         '<input id="query" placeholder="Kitap veya yazar ara" value="' +
         esc(query) +
-        '"></label><div class="tabs">' +
+        '"><button type="button" id="clearQuery" aria-label="Aramayı temizle" data-a="clearQuery"' +
+        (query ? "" : " hidden") + ">" + ico("x") + '</button></label><div class="tabs">' +
         filters
           .map((f, i) =>
             btn(
@@ -306,8 +313,9 @@ function render() {
 }
 function show(key, title, html) {
   modal = key;
+  $("main").setAttribute("inert", "");
   $("#modal").innerHTML =
-    '<div class="sheet"><header><h2>' +
+    '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><header><h2 id="sheetTitle">' +
     esc(title) +
     "</h2>" +
     icon("close", "x", "Kapat", "round") +
@@ -318,6 +326,7 @@ function show(key, title, html) {
 }
 function closeSheet() {
   modal = "";
+  $("main").removeAttribute("inert");
   $("#modal").innerHTML = "";
 }
 function goBack() {
@@ -325,7 +334,13 @@ function goBack() {
     N.voice(book.id, 0, 0);
     return;
   }
+  if (modal === "license") return voices();
   if (modal) return closeSheet();
+  if (page === "library" && (query || filter !== "Tümü")) {
+    query = "";
+    filter = "Tümü";
+    return render();
+  }
   if (page === "home") return N.exit();
   navigate(page === "player" ? previous : "home");
 }
@@ -388,25 +403,32 @@ function customReady(id) {
   edit({ ...draft, custom: true, cover: "custom", revision: Date.now() });
 }
 function saveBook(b) {
-  N.save(b.id, JSON.stringify(b));
+  if (!N.save(b.id, JSON.stringify(b))) { refresh(); return false; }
   refresh();
   closeSheet();
   render();
+  return true;
 }
 function openBook(id, start = false) {
   if (page !== "player") previous = page;
   refresh();
-  book = find(id);
-  lines = JSON.parse(N.parts(id));
+  const selected = find(id);
+  if (!selected) return toast("Kitap bulunamadı.");
+  const content = JSON.parse(N.parts(id));
+  if (!content.length) return toast("Metin açılamadı. PDF dosyasını kontrol et.");
+  book = selected;
+  lines = content;
   page = "player";
   closeSheet();
   render();
   if (start) N.play(id, -1, 0);
+  return true;
 }
 document.addEventListener("input", (e) => {
   if (e.target.id === "query") {
     query = e.target.value;
     $("#results").innerHTML = result();
+    $("#clearQuery").hidden = !query;
     paint();
   }
   if (e.target.id === "searchText") textResults();
@@ -420,6 +442,7 @@ document.addEventListener("click", (e) => {
   if (e.target.id === "modal" && !recording) return closeSheet();
   const target = e.target.closest("button[data-a]");
   if (!target) return;
+  clearToast();
   const [k, v] = target.dataset.a.split(":");
   if (k === "close") return goBack();
   if (["home", "library", "notes", "stats"].includes(k)) return navigate(k);
@@ -435,7 +458,16 @@ document.addEventListener("click", (e) => {
     form();
     if (!draft.title) return toast("Kitap adını yaz");
     saveBook(draft);
+    if (!modal) toast("Kitap bilgileri kaydedildi");
     return;
+  }
+  if (k === "clearQuery") {
+    query = "";
+    $("#query").value = "";
+    $("#clearQuery").hidden = true;
+    $("#results").innerHTML = result();
+    paint();
+    return $("#query").focus();
   }
   if (k === "filter") {
     filter = decodeURIComponent(v);
@@ -550,7 +582,7 @@ function sync() {
         ? "Bölüm sonu"
         : live.timer + " dk"
       : "Uyku";
-  if (modal === "text" && !$("#searchText").value) {
+  if (modal === "text" && !$("#searchText").value && lines[book.i].s) {
     const r = $('.read[data-a="jump:' + book.i + '"]');
     if (!r || !r.classList.contains("active")) {
       textResults();
@@ -662,13 +694,13 @@ function chapters() {
   );
 }
 function textResults() {
-  const q = $("#searchText").value.toLocaleLowerCase("tr");
+  const q = searchKey($("#searchText").value);
   const a = Math.max(0, book.i - 10),
     b = Math.min(lines.length, book.i + 25);
   let html = "",
     n = 0;
   for (let i = q ? 0 : a; i < (q ? lines.length : b) && n < 120; i++) {
-    if (!lines[i].s || !lines[i].s.toLocaleLowerCase("tr").includes(q))
+    if (!lines[i].s || !searchKey(lines[i].s).includes(q))
       continue;
     if (q || i === a || lines[i].p !== lines[i - 1]?.p)
       html += '<p class="small">Sayfa ' + lines[i].p + "</p>";
@@ -680,7 +712,7 @@ function textResults() {
       ) + " ";
     n++;
   }
-  $("#textResults").innerHTML = html || "Eşleşme yok.";
+  $("#textResults").innerHTML = (html || "Eşleşme yok.") + (n === 120 ? '<p class="small">İlk 120 sonuç gösteriliyor. Daha fazla ayrıntı yazarak aramayı daraltabilirsin.</p>' : "");
 }
 function voices() {
   const options = [
@@ -733,7 +765,8 @@ function action(k, v) {
       return jump(+v);
     case "fav":
       book.favorite = !book.favorite;
-      return saveBook(book);
+      if (!saveBook(book)) return;
+      return toast(book.favorite ? "Favorilere eklendi" : "Favorilerden çıkarıldı");
     case "edit":
       return edit(book);
     case "voices":
@@ -795,7 +828,7 @@ function action(k, v) {
       );
     case "chapterSave": {
       let t = $("#name").value.trim();
-      if (!t) return;
+      if (!t) return toast("Bölüm adını yaz");
       book.chapters = book.chapters
         .filter((c) => c.i !== book.i)
         .concat({ i: book.i, title: t })
@@ -804,9 +837,11 @@ function action(k, v) {
     }
     case "prepare":
       N.prepare(book.id, startOf(+v), startOf(+v + 1));
+      toast("Bölüm hazırlama sırasına eklendi");
       return closeSheet();
     case "cancel":
       N.cancel();
+      toast("Hazırlık durduruldu. Hazır sesler korundu.");
       return closeSheet();
     case "sleep":
       return show(
@@ -822,7 +857,7 @@ function action(k, v) {
           .join(""),
       );
     case "timer":
-      if (!current()) return toast("Önce kitabı oynat");
+      if (!current() || !live.running) return toast("Önce kitabı oynat");
       N.control("timer", +v);
       return closeSheet();
     case "text":
@@ -873,23 +908,28 @@ function noteAction(k, v) {
     );
   }
   if (k === "mark") {
-    N.mark(
+    if (!N.mark(
       book.id,
       book.i,
       book.ms,
       $("#memo").value.trim() || lines[book.i].s,
-    );
+    )) return;
     closeSheet();
     toast("Ayraç kaydedildi");
   }
-  if (k === "record") N.voice(book.id, book.i, book.ms);
+  if (k === "record") return N.voice(book.id, book.i, book.ms);
   const m = db.notes[+v];
   if (k === "restore") {
-    openBook(m.id);
-    jump(m.i, m.ms);
+    if (!find(m.id)) return toast("Bu ayraçtaki kitap bulunamadı.");
+    if (openBook(m.id) === true) jump(m.i, m.ms);
   }
   if (k === "listen") N.listen(m.id, m.file);
   if (k === "remove") {
+    return show("deleteNote", "Ayraç silinsin mi?",
+      '<div class="col"><p>Bu işlem geri alınamaz.</p>' +
+      btn("confirmRemove:" + v, "Ayracı sil", "primary") + btn("close", "Vazgeç") + "</div>");
+  }
+  if (k === "confirmRemove") {
     N.removeNote(+v);
     navigate("notes");
   }

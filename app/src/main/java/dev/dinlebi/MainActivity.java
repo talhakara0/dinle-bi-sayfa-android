@@ -455,7 +455,7 @@ public final class MainActivity extends Activity {
     }
 
     @JavascriptInterface
-    public void save(String id, String json) {
+    public boolean save(String id, String json) {
       try {
         JSONObject m = Books.read(dir(id), "meta"), edit = new JSONObject(json);
         for (String k :
@@ -471,8 +471,10 @@ public final class MainActivity extends Activity {
                 r.chapters = m.optJSONArray("chapters");
                 r.notifyState();
               });
+        return true;
       } catch (Exception e) {
         message("Kitap kaydedilemedi");
+        return false;
       }
     }
 
@@ -624,11 +626,13 @@ public final class MainActivity extends Activity {
     }
 
     @JavascriptInterface
-    public void mark(String id, int i, int ms, String text) {
+    public boolean mark(String id, int i, int ms, String text) {
       try {
         addNote(id, i, ms, text, "");
+        return true;
       } catch (Exception e) {
         message("Not kaydedilemedi");
+        return false;
       }
     }
 
