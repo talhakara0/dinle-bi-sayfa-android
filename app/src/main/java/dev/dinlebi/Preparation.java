@@ -18,6 +18,7 @@ public final class Preparation extends Service {
   PowerManager.WakeLock lock;
   volatile boolean alive;
   int generation;
+  volatile int revision;
   long started;
 
   static void add(Context c, String id, int from, int to, boolean auto) {
@@ -101,12 +102,16 @@ public final class Preparation extends Service {
             + ":"
             + intent.getIntExtra("to", 0);
     if (intent.getBooleanExtra("auto", false)) {
-      for (Intent existing : queue.values()) {
-        if (existing.getStringExtra("book").equals(intent.getStringExtra("book"))
-            && existing.getIntExtra("from", 0) <= intent.getIntExtra("from", 0)
-            && existing.getIntExtra("to", 0) >= intent.getIntExtra("to", 0))
-          return START_NOT_STICKY;
-      }
+      // A seek changes the useful range, even when the old range contains the target.
+      // Keep explicit downloads in their original order after the current book.
+      revision++;
+      LinkedHashMap<String, Intent> saved = new LinkedHashMap<>(queue);
+      queue.clear();
+      queue.put(key, intent);
+      for (Map.Entry<String, Intent> entry : saved.entrySet())
+        if (!entry.getValue().getBooleanExtra("auto", false)) queue.put(entry.getKey(), entry.getValue());
+      next();
+      return START_NOT_STICKY;
     }
     if (!queue.containsKey(key)) {
       queue.put(key, intent);
@@ -127,6 +132,7 @@ public final class Preparation extends Service {
     int ticket = task.getIntExtra("epoch", -1);
     boolean auto = task.getBooleanExtra("auto", false);
     generation = ticket;
+    int current = revision;
     Reader.progress = speaker + " · Sırada";
     class Job implements Runnable {
       File dir;
@@ -135,7 +141,7 @@ public final class Preparation extends Service {
       boolean produced;
 
       boolean valid() {
-        return alive && ticket == epoch;
+        return alive && ticket == epoch && current == revision;
       }
 
       public void run() {
@@ -149,7 +155,7 @@ public final class Preparation extends Service {
             start = at = Math.max(Books.first(parts), task.getIntExtra("from", 0));
             end = Math.min(parts.length(), task.getIntExtra("to", 0));
           }
-          while (at < end && Reader.audio(dir, at, speaker).isFile()) at++;
+          while (at < end && Reader.ready(dir, at, speaker)) at++;
           int count = at - start, total = end - start;
           if (at >= end) {
             main.post(

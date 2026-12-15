@@ -512,6 +512,8 @@ public final class MainActivity extends Activity {
                     .put("ms", r.position())
                     .put("running", r.running)
                     .put("waiting", r.buffering)
+                    .put("bufferLabel", r.bufferLabel)
+                    .put("seeking", r.pendingIndex >= 0)
                     .put("ends", r.timings)
                     .put("done", prefs.getBoolean(r.id + "done", false))
                     .put(
@@ -567,6 +569,7 @@ public final class MainActivity extends Activity {
             Reader r = Reader.active;
             if (r == null || r.id.isEmpty()) return;
             boolean resume = r.running;
+            r.cancelSeek();
             r.release();
             r.offset = 0;
             r.timings = new JSONArray();

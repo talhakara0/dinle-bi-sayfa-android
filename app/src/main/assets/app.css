@@ -585,3 +585,6 @@ aside:not(:empty) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+#chapter.is-waiting {color:var(--accent);font-weight:700;white-space:normal}
+#chapter.is-waiting::before {content:"";display:inline-block;margin-right:8px;width:11px;height:11px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce){#chapter.is-waiting::before{animation:none}}

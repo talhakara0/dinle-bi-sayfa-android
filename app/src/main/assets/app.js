@@ -519,17 +519,21 @@ function sync() {
     total = sum(from, to);
   let pos = book.done ? total : sum(from, book.i) + book.ms;
   let playing = current() && live.running;
-  let kind = playing ? (live.waiting ? "loader-circle" : "pause") : "play";
+  let kind = playing ? "pause" : "play";
   const el = $("#play");
+  el.setAttribute("aria-busy", String(!!(playing && live.waiting)));
   if (el.dataset.kind !== kind) {
     el.dataset.kind = kind;
+    el.setAttribute("aria-label", playing ? "Duraklat" : "Dinle");
     el.innerHTML = ico(kind);
-    el.classList.toggle("spin", kind === "loader-circle");
+
     paint();
   }
+  const preparing = playing && (live.seeking || live.waiting);
+  $("#chapter").classList.toggle("is-waiting", !!preparing);
   $("#chapter").textContent =
-    playing && live.waiting
-      ? "Ses hazırlanıyor…"
+    playing && live.seeking ? "Seçilen konum hazırlanıyor…" : playing && live.waiting
+      ? live.bufferLabel || "Ses hazırlanıyor…"
       : book.done
         ? "Kitap tamamlandı"
         : chName(book) + " · s. " + lines[book.i].p;
@@ -537,12 +541,13 @@ function sync() {
     $("#seek").max = total;
     $("#seek").value = pos;
   }
-  $("#pos").textContent = fmt(dragging ? +$("#seek").value : pos);
+  const shown = dragging ? +$("#seek").value : pos;
+  $("#pos").textContent = fmt(shown);
   $("#remain").textContent =
     "−" +
-    fmt((total - pos) / db.speed) +
+    fmt((total - shown) / db.speed) +
     "  ·  Kitap ≈ " +
-    duration((total - pos + sum(to, lines.length)) / db.speed);
+    duration((total - shown + sum(to, lines.length)) / db.speed);
   $("#timer").textContent =
     current() && live.timer
       ? live.timer === -1
@@ -764,14 +769,16 @@ function action(k, v) {
         k,
         "Dinleme hızı",
         [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-          .map((x) => opt("rate:" + x, x + "×", x === db.speed ? "Seçili" : ""))
+          .map((x) => opt("rate:" + x, String(x).replace(".", ",") + "×", x === db.speed ? "Seçili" : ""))
           .join(""),
       );
     case "rate":
       db.speed = +v;
       prefs();
       closeSheet();
-      return render();
+      const label = document.querySelector('[data-a="speed"] b');
+      if (label) label.textContent = String(db.speed).replace(".", ",") + "×";
+      return sync();
     case "chapters":
       return chapters();
     case "once":

@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 import org.json.*;
 
 /** Player state and MediaPlayer live on the main looper. Only inference runs on the worker. */
-public final class Reader extends Service {
+public class Reader extends Service {
   static volatile Reader active;
   static volatile String error = "", progress = "";
   static Supertonic studio;
@@ -80,7 +80,81 @@ public final class Reader extends Service {
   int i, offset;
   boolean running, buffering, focusPaused, stopAtEnd;
   long sleep, lastTick;
-  float speed;
+  volatile float speed;
+  volatile String bufferLabel = "";
+  private static final int START_SECONDS = 45;
+  private static final int AHEAD_SECONDS = 60;
+  private volatile int windowToken, seekSerial;
+  int pendingIndex = -1, pendingMs;
+
+  void cancelSeek() {
+    seekSerial++;
+    pendingIndex = -1;
+  }
+
+
+  static java.util.function.Supplier<MediaPlayer> playerFactory = MediaPlayer::new;
+  MediaPlayer newPlayer() { return playerFactory.get(); }
+
+  static boolean ready(File d, int index, String voiceName) {
+    return audio(d, index, voiceName).length() > 44
+        && new File(d, index + suffix(voiceName) + ".time").isFile();
+  }
+
+  int endOfWindow() {
+    if (stopAtEnd)
+      for (int n = 0; n < chapters.length(); n++) {
+        int end = chapters.optJSONObject(n).optInt("i");
+        if (end > i) return end;
+      }
+    return parts.length();
+  }
+
+  // Only one inference may run at a time. Yield after each part so a seek can overtake it.
+  void reserve(boolean startup, Runnable start) {
+    int token = ++windowToken, version = gen, first = i, limit = endOfWindow();
+    File folder = dir;
+    JSONArray lines = parts;
+    String selected = speaker(this);
+    int pos = position(), epoch = Preparation.epoch;
+    class Window implements Runnable {
+      int next = first;
+      long total = -pos;
+      boolean valid() { return token == windowToken && version == gen; }
+      public void run() {
+        if (!valid()) return;
+        try {
+          int goal = startup ? START_SECONDS : AHEAD_SECONDS;
+          long target = Math.round(goal * 1000 * speed);
+          while (next < limit && total < target && ready(folder, next, selected)) {
+            total += durationMs(audio(folder, next++, selected));
+          }
+          if (!valid()) return;
+          if (total >= target || next >= limit || epoch != Preparation.epoch) {
+            if (startup) {
+              bufferLabel = "";
+              if (ready(folder, first, selected)) cachedPlayback.execute(start);
+              else jobs.addFirst(start);
+            }
+            return;
+          }
+          if (startup) bufferLabel = "Ses hazırlanıyor · " +
+              Math.max(0, (int)(total / 1000 / speed)) + " / " + goal + " sn";
+          render(getApplicationContext(), folder, lines, next, selected);
+          if (valid()) jobs.addFirst(this);
+        } catch (Exception ex) {
+          if (!valid()) return;
+          if (startup) {
+            bufferLabel = "";
+            jobs.addFirst(start);
+          }
+          android.util.Log.w("Dinle", "DFKI ön hazırlığı", ex);
+        }
+      }
+    }
+    jobs.addFirst(new Window());
+  }
+
   JSONArray timings = new JSONArray();
 
   static String day() {
@@ -262,10 +336,13 @@ public final class Reader extends Service {
     }
     if (wake.isHeld()) wake.release();
     gen++;
+    windowToken++;
+    bufferLabel = "";
     buffering = false;
   }
 
   void pause() {
+    cancelSeek();
     if (!focusPaused) am.abandonAudioFocusRequest(focus);
     focusPaused = false;
     running = false;
@@ -276,6 +353,7 @@ public final class Reader extends Service {
   }
 
   public void onDestroy() {
+    cancelSeek();
     active = null;
     running = false;
     release();
@@ -304,6 +382,7 @@ public final class Reader extends Service {
       String next = intent.getStringExtra("id");
       boolean switched = next != null && !next.equals(id);
       if (switched) {
+        cancelSeek();
         save();
         release();
         running = false;
@@ -335,15 +414,21 @@ public final class Reader extends Service {
         offset = Math.max(0, offset - 5000);
       if (intent.hasExtra("index")) {
         prefs.edit().putBoolean(id + "done", false).apply();
+        int target = Math.max(Books.first(parts), Math.min(parts.length() - 1, intent.getIntExtra("index", 0)));
+        if (running && !switched && intent.getIntExtra("ms", 0) != -2) {
+          move(target, Math.max(0, intent.getIntExtra("ms", 0)));
+          return START_NOT_STICKY;
+        }
+        cancelSeek();
         release();
-        i = Math.max(0, Math.min(parts.length() - 1, intent.getIntExtra("index", 0)));
+        i = target;
         offset = Math.max(0, intent.getIntExtra("ms", 0));
       }
       if (intent.getIntExtra("ms", 0) == -2) {
         stopAtEnd = true;
         sleep = 0;
       }
-      play();
+      play(intent.hasExtra("index"));
     } catch (Exception ex) {
       fail(ex);
       stopSelf();
@@ -351,7 +436,9 @@ public final class Reader extends Service {
     return START_NOT_STICKY;
   }
 
-  void play() {
+  void play() { play(false); }
+
+  void play(boolean seek) {
     if (id.isEmpty()) return;
     if (am.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
       error = "Ses başka bir uygulama tarafından kullanılıyor";
@@ -369,7 +456,7 @@ public final class Reader extends Service {
     running = true;
     prefs.edit().putBoolean(id + "done", false).putString("last", id).apply();
     startForeground(7, notification());
-    load();
+    load(!seek);
     prepareAhead();
   }
 
@@ -389,12 +476,49 @@ public final class Reader extends Service {
   }
 
   void move(int index, int ms) {
+    cancelSeek();
+    int target = Math.max(Books.first(parts), Math.min(parts.length() - 1, index));
+    if (running && player != null && target == i) {
+      player.seekTo(Math.min(ms, player.getDuration() - 1), MediaPlayer.SEEK_CLOSEST);
+      return;
+    }
+    if (running && player != null && speaker(this).equals("DFKI") && !ready(dir, target, "DFKI")) {
+      // Leave audible playback alone while the requested part is being made.
+      int ticket = seekSerial;
+      File folder = dir;
+      JSONArray lines = parts;
+      pendingIndex = target;
+      pendingMs = ms;
+      ++windowToken;
+      jobs.addFirst(() -> {
+        if (ticket != seekSerial) return;
+        try {
+          render(getApplicationContext(), folder, lines, target, "DFKI");
+          main.post(() -> {
+            if (ticket != seekSerial || !running) return;
+            cancelSeek();
+            commitMove(target, ms);
+          });
+        } catch (Exception e) {
+          main.post(() -> {
+            if (ticket == seekSerial) { cancelSeek(); fail(e); }
+          });
+        }
+      });
+      return;
+    }
+    commitMove(target, target == index ? ms : 0);
+  }
+
+  private void commitMove(int index, int ms) {
     release();
     i = Math.max(Books.first(parts), index);
     offset = i == index ? ms : 0;
     save();
-    if (running) load();
-    else notifyState();
+    if (running) {
+      load(false);
+      if (Preparation.readyForNext) prepareAhead();
+    } else notifyState();
   }
 
   int length(int k) {
@@ -404,13 +528,14 @@ public final class Reader extends Service {
 
   void skip(int delta) {
     if (parts == null) return;
-    int k = i, v = position() + delta;
+    int k = pendingIndex >= 0 ? pendingIndex : i;
+    int v = (pendingIndex >= 0 ? pendingMs : position()) + delta;
     while (v < 0 && k > 0) v += length(--k);
     while (k < parts.length() - 1 && v >= length(k)) v -= length(k++);
     move(k, Math.max(0, Math.min(length(k) - 1, v)));
   }
 
-  void load() {
+  void load(boolean prime) {
     release();
     int version = gen, at = i;
     String selected = speaker(this);
@@ -421,9 +546,7 @@ public final class Reader extends Service {
     wake.acquire(120000);
     save();
     notifyState();
-    boolean cached =
-        audio(folder, at, selected).isFile()
-            && new File(folder, at + suffix(selected) + ".time").isFile();
+    boolean cached = ready(folder, at, selected);
     Runnable playPart =
         () -> {
           if (version != gen) return;
@@ -437,7 +560,7 @@ public final class Reader extends Service {
                   if (version != gen) return;
                   try {
                     timings = generated.getJSONArray("ends");
-                    MediaPlayer p = new MediaPlayer();
+                    MediaPlayer p = newPlayer();
                     player = p;
                     p.setAudioAttributes(attributes());
                     p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
@@ -460,6 +583,8 @@ public final class Reader extends Service {
                     p.setPlaybackParams(p.getPlaybackParams().setSpeed(speed));
                     p.start();
                     buffering = false;
+                    if (selected.equals("DFKI") && prefs.getBoolean("automatic", true)
+                        && Preparation.readyForNext) reserve(false, null);
                     notifyState();
                   } catch (Exception ex) {
                     fail(ex);
@@ -489,7 +614,15 @@ public final class Reader extends Service {
                 });
           }
         };
-    if (cached) cachedPlayback.execute(playPart);
+    if (prime && selected.equals("DFKI") && prefs.getBoolean("automatic", true)) {
+      // A cached start never needs to queue behind a long synthesis.
+      int end = endOfWindow();
+      long buffered = -offset;
+      for (int k = at; k < end && buffered < START_SECONDS * speed * 1000 && ready(folder,k,selected); k++)
+        buffered += durationMs(audio(folder,k,selected));
+      if (cached && buffered >= START_SECONDS * speed * 1000) cachedPlayback.execute(playPart);
+      else reserve(true, playPart);
+    } else if (cached) cachedPlayback.execute(playPart);
     else jobs.addFirst(playPart);
   }
 
@@ -510,7 +643,7 @@ public final class Reader extends Service {
           pause();
           return;
         }
-    load();
+    load(false);
     if (!stopAtEnd && Preparation.readyForNext) {
       for (int j = 0; j < chapters.length(); j++)
         if (chapters.optJSONObject(j).optInt("i") == i) {
@@ -521,9 +654,14 @@ public final class Reader extends Service {
   }
 
   void changeSpeed(float s) {
+    if (speed == s) return;
     speed = s;
     prefs.edit().putFloat("speed", s).apply();
-    if (player != null) player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));
+    if (player != null) {
+      player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));
+      if (running && speaker(this).equals("DFKI") && prefs.getBoolean("automatic", true)
+          && Preparation.readyForNext) reserve(false, null);
+    }
     notifyState();
   }
 

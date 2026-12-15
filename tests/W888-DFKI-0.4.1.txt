@@ -1,0 +1,32 @@
+INSTRUMENTATION_RESULT: coldSeekMs=7340
+INSTRUMENTATION_RESULT: coldSwitchGapMs=70
+INSTRUMENTATION_RESULT: finalPart=85
+INSTRUMENTATION_RESULT: reserveMs=68239
+INSTRUMENTATION_RESULT: skipMs=259
+INSTRUMENTATION_RESULT: startupMs=44490
+INSTRUMENTATION_RESULT: transitions=17
+INSTRUMENTATION_RESULT: worstMs=70
+INSTRUMENTATION_CODE: -1
+--------- beginning of system
+--------- beginning of main
+10-16 01:34:20.774 11920 11920 I DinleTest: part=0 gapMs=44490 speed=1.5 duration=6717 at=44499
+10-16 01:34:20.856 11920 11990 I DinleTest: readyMs=68239
+10-16 01:34:25.665 11920 11920 I DinleTest: part=1 gapMs=59 speed=1.5 duration=4194 at=49390
+10-16 01:34:28.818 11920 11920 I DinleTest: part=2 gapMs=44 speed=1.5 duration=5308 at=52544
+10-16 01:34:32.702 11920 11920 I DinleTest: part=3 gapMs=51 speed=1.5 duration=10087 at=56428
+10-16 01:34:39.883 11920 11920 I DinleTest: part=4 gapMs=70 speed=1.5 duration=7934 at=63609
+10-16 01:34:40.138 11920 11920 I DinleTest: part=6 gapMs=64 speed=1.5 duration=7550 at=63864
+10-16 01:34:44.312 11920 11920 I DinleTest: part=7 gapMs=44 speed=1.5 duration=9818 at=68037
+10-16 01:34:51.326 11920 11920 I DinleTest: part=8 gapMs=44 speed=1.5 duration=10793 at=75047
+10-16 01:34:59.008 11920 11920 I DinleTest: part=9 gapMs=56 speed=1.5 duration=9672 at=82734
+10-16 01:35:05.947 11920 11920 I DinleTest: part=10 gapMs=54 speed=1.5 duration=7039 at=89672
+10-16 01:35:11.109 11920 11920 I DinleTest: part=11 gapMs=58 speed=1.5 duration=5068 at=94831
+10-16 01:35:14.909 11920 11920 I DinleTest: part=12 gapMs=54 speed=1.5 duration=5426 at=98634
+10-16 01:35:18.970 11920 11920 I DinleTest: part=13 gapMs=60 speed=1.5 duration=11161 at=102696
+10-16 01:35:26.881 11920 11920 I DinleTest: part=14 gapMs=47 speed=1.5 duration=7535 at=110606
+10-16 01:35:32.356 11920 11920 I DinleTest: part=15 gapMs=52 speed=1.5 duration=4553 at=116081
+10-16 01:35:35.765 11920 11920 I DinleTest: part=16 gapMs=48 speed=1.5 duration=10356 at=119491
+10-16 01:35:42.977 11920 11920 I DinleTest: part=17 gapMs=59 speed=1.5 duration=5445 at=126703
+10-16 01:35:47.061 11920 11920 I DinleTest: part=18 gapMs=56 speed=1.5 duration=8371 at=130786
+10-16 01:35:53.113 11920 11920 I DinleTest: part=19 gapMs=63 speed=1.5 duration=6712 at=136837
+10-16 01:35:54.457 11920 11920 I DinleTest: part=85 gapMs=56 speed=1.5 duration=10001 at=138183

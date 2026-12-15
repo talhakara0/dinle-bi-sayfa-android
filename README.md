@@ -68,8 +68,18 @@ UNIWA W888 / Android 11 üzerinde zorla durdurmanın hemen ardından Android Sys
 
 Bu yerel denemede yeni kurulumun varsayılanı Piper tr_TR-dfki-medium. Debug paket adı dev.dinlebi.dfki, bağımsız kitaplık kullanır. Ses menüsü seçimleri korunur. Kelime süreleri tahminidir. Veri kümesi CC BY-NC-SA 4.0, ayrıntılar licenses/DFKI.txt içinde. Bu deneme mağaza yayını için hazırlanmadı.
 
-Yukarıdaki derleme ve kurulum adımlarından sonra bağlı Android cihazında paketi kontrol etmek için şu komutu çalıştır.
+Yukarıdaki derleme ve kurulum adımlarından sonra bağlı Android cihazında varsayılan sesi denemek için şu komutu çalıştır.
 
 ```sh
-adb shell pm path dev.dinlebi.dfki
+adb shell am instrument -w dev.dinlebi.dfki/dev.dinlebi.DfkiTest
+```
+
+## 0.4.1 · 1,5× ve ileri sarma
+
+DFKI ve otomatik hazırlık açıkken normal başlangıçta 45 saniyelik dinleme süresi biriktirilir. Oynatma sırasında hedef 60 saniyedir. Hız değişimi süre hedefini günceller. Hazır konuma doğrudan geçilir. Hazırlanmamış konuma sarıldığında önce o parça üretilir ve bu sırada mevcut okuma sürer. Arka arkaya seçimlerde son hedef geçerlidir. Daha önce başlamış tek bir üretim işi tamamlanabilir. Uzun dinlemede cihaz üretim hızı oynatma hızının gerisinde kalırsa bekleme hâlâ mümkündür.
+
+W888 ölçümleri tests/W888-DFKI-0.4.1.txt içinde. Sessiz BufferTest yalnız test cihazında, DFKI seçiliyken ve uygulama kullanılmazken çalıştırılır. Kitabın ilk iki girdisinden sonraki 98 metin parçasını ayrı bir geçici klasörde kullanır. Gerçek okuma konumunu ve hızını değiştirmez. Bölüm indirme servisini ve ekranı devreye sokmaz. gapMs, yükleme isteği ile oynatıcı başlatma çağrısı arasındaki süredir, hoparlör sessizliği ölçümü değildir.
+
+```sh
+adb shell am instrument -w -e book KITAP_SHA256 dev.dinlebi.dfki/dev.dinlebi.BufferTest
 ```
