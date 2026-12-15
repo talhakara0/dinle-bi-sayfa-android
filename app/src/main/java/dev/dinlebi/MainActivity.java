@@ -17,6 +17,8 @@ public final class MainActivity extends Activity {
   WebView web;
   Shelf shelf;
   boolean backgrounded;
+  Runnable restoreUi;
+  long lastRendererLoss;
   ImportPanel importing;
   SharedPreferences prefs;
   final ExecutorService disk = Executors.newSingleThreadExecutor();
@@ -58,20 +60,25 @@ public final class MainActivity extends Activity {
     setContentView(title);
     title.postDelayed(
         () -> {
-          if (!isDestroyed() && !isFinishing()) startUi(title);
+          if (!isDestroyed() && !isFinishing()) startUi(title, true);
         },
         550);
   }
 
-  private void startUi(android.widget.TextView title) {
-    boolean stopped = markedStopped();
-    if (stopped || WebView.getCurrentWebViewPackage() == null) {
+  private void startUi(android.widget.TextView title, boolean initial) {
+    if (WebView.getCurrentWebViewPackage() == null) {
       nativeShelf();
       Reader.warm(this);
-      receive(getIntent(), false);
+      if (initial) receive(getIntent(), false);
       return;
     }
-    web = new WebView(this);
+    try {
+      web = new WebView(this);
+    } catch (RuntimeException | LinkageError unavailable) {
+      nativeShelf();
+      if (initial) receive(getIntent(), false);
+      return;
+    }
     android.view.ViewGroup parent = (android.view.ViewGroup) title.getParent();
     parent.addView(web, 0);
 
@@ -100,7 +107,30 @@ public final class MainActivity extends Activity {
             return true;
           }
 
+          @Override
+          public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+            // Android may reclaim the hidden renderer. Keep Reader and its audio session alive.
+            if (v != web) return true;
+            ready = false;
+            web = null;
+            parent.removeView(v);
+            v.destroy();
+            if (isDestroyed() || isFinishing() || shelf != null) return true;
+            if (title.getParent() == null) parent.addView(title);
+            long now = SystemClock.elapsedRealtime();
+            boolean repeated = lastRendererLoss != 0 && now - lastRendererLoss < 15000;
+            lastRendererLoss = now;
+            restoreUi = () -> {
+              if (isDestroyed() || isFinishing() || web != null || shelf != null) return;
+              if (repeated) nativeShelf();
+              else startUi(title, false);
+            };
+            if (!backgrounded) restoreWhenVisible();
+            return true;
+          }
+
           public void onPageFinished(WebView v, String url) {
+            if (v != web) return;
             ready = true;
             if (shelf == null) parent.removeView(title);
             while (!pending.isEmpty()) js(pending.remove());
@@ -139,13 +169,14 @@ public final class MainActivity extends Activity {
           }
         });
     web.loadUrl("https://dinle.invalid/index.html");
+    WebView opening = web;
     web.postDelayed(
         () -> {
-          if (!ready && !isDestroyed() && shelf == null) nativeShelf();
+          if (opening == web && !ready && !isDestroyed() && shelf == null) nativeShelf();
         },
         4700);
     Reader.warm(this);
-    receive(getIntent(), false);
+    if (initial) receive(getIntent(), false);
   }
 
   private boolean markedStopped() {
@@ -164,6 +195,13 @@ public final class MainActivity extends Activity {
     bars(prefs.getBoolean("dark", false));
   }
 
+  private void restoreWhenVisible() {
+    if (restoreUi == null) return;
+    Runnable task = restoreUi;
+    restoreUi = null;
+    getWindow().getDecorView().post(task);
+  }
+
   protected void onResume() {
     super.onResume();
     if (shelf != null
@@ -175,6 +213,7 @@ public final class MainActivity extends Activity {
       recreate();
     }
     backgrounded = false;
+    restoreWhenVisible();
   }
 
   void bars(boolean dark) {

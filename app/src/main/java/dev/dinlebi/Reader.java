@@ -716,6 +716,8 @@ public class Reader extends Service {
                     | PlaybackState.ACTION_STOP
                     | PlaybackState.ACTION_SKIP_TO_NEXT
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_FAST_FORWARD
+                    | PlaybackState.ACTION_REWIND
                     | PlaybackState.ACTION_SEEK_TO)
             .setState(
                 buffering
