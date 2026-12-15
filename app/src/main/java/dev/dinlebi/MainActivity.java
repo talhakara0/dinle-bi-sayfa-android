@@ -22,6 +22,10 @@ public final class MainActivity extends Activity {
   final ExecutorService disk = Executors.newSingleThreadExecutor();
   String editing = "", recordingId = "";
   File recording;
+  private static final String DRAFT = "cover-[0-9]+[.]jpg";
+  private static File savedCover(File folder, JSONObject meta) {
+    return new File(folder, meta.optBoolean("alternateCover") ? "custom2.jpg" : "custom.jpg");
+  }
   int recI, recMs;
   MediaRecorder mic;
   MediaPlayer note;
@@ -107,7 +111,10 @@ public final class MainActivity extends Activity {
             if (!"dinle.invalid".equals(u.getHost())) return blocked();
             String path = u.getPath().substring(1);
             try {
-              if (path.matches("[a-f0-9]{64}/(custom|page)\\.jpg"))
+              if (path.matches(DRAFT))
+                return new WebResourceResponse("image/jpeg", null,
+                    new FileInputStream(new File(getCacheDir(), path)));
+              if (path.matches("[a-f0-9]{64}/(custom2?|page)\\.jpg"))
                 return new WebResourceResponse(
                     "image/jpeg",
                     null,
@@ -288,8 +295,8 @@ public final class MainActivity extends Activity {
       disk.execute(
           () -> {
             try {
-              Books.custom(this, Books.folder(this, id), data.getData());
-              js("customReady(" + JSONObject.quote(id) + ")");
+              File draft = Books.custom(this, data.getData());
+              js("customReady(" + JSONObject.quote(id) + "," + JSONObject.quote(draft.getName()) + ")");
             } catch (Exception e) {
               message("Görsel açılamadı");
             }
@@ -402,8 +409,9 @@ public final class MainActivity extends Activity {
           for (File f : files)
             if (f.getName().matches("[a-f0-9]{64}") && new File(f, "meta").exists()) {
               String id = f.getName();
+              JSONObject meta = Books.read(f, "meta");
               books.put(
-                  Books.read(f, "meta")
+                  meta
                       .put("i", prefs.getInt(id + "i", 0))
                       .put(
                           "ms",
@@ -417,7 +425,7 @@ public final class MainActivity extends Activity {
                       .put(
                           "page",
                           new File(f, "page.jpg").exists() || new File(f, "page3.jpg").exists())
-                      .put("custom", new File(f, "custom.jpg").exists()));
+                      .put("custom", savedCover(f, meta).exists()));
             }
         JSONObject days = new JSONObject();
         for (String k : prefs.getAll().keySet())
@@ -455,6 +463,11 @@ public final class MainActivity extends Activity {
     }
 
     @JavascriptInterface
+    public void discardCover(String name) {
+      if (name.matches(DRAFT)) new File(getCacheDir(), name).delete();
+    }
+
+    @JavascriptInterface
     public boolean save(String id, String json) {
       try {
         JSONObject m = Books.read(dir(id), "meta"), edit = new JSONObject(json);
@@ -462,7 +475,18 @@ public final class MainActivity extends Activity {
             new String[] {
               "title", "author", "cover", "collection", "favorite", "chapters", "revision"
             }) if (edit.has(k)) m.put(k, edit.get(k));
+        String draft = edit.optString("coverDraft");
+        File previous = savedCover(dir(id), m);
+        boolean replace = !draft.isEmpty() && "custom".equals(m.optString("cover"));
+        if (replace) {
+          // Write the inactive slot first. Only the atomic metadata update publishes it.
+          if (!draft.matches(DRAFT)) throw new IOException();
+          m.put("alternateCover", !m.optBoolean("alternateCover"));
+          java.nio.file.Files.copy(new File(getCacheDir(), draft).toPath(),
+              savedCover(dir(id), m).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         Books.write(dir(id), "meta", m);
+        if (replace) previous.delete();
         Reader r = Reader.active;
         if (r != null && r.id.equals(id))
           runOnUiThread(

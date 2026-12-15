@@ -376,7 +376,7 @@ final class Books {
     }
   }
 
-  static void custom(Context c, File dir, Uri uri) throws Exception {
+  static File custom(Context c, Uri uri) throws Exception {
     BitmapFactory.Options opt = new BitmapFactory.Options();
     opt.inJustDecodeBounds = true;
     opt.inSampleSize = 1;
@@ -388,7 +388,14 @@ final class Books {
     try (InputStream in = open(c, uri)) {
       Bitmap bmp = BitmapFactory.decodeStream(in, null, opt);
       if (bmp == null) throw new IOException("Görsel okunamadı");
-      save(bmp, new File(dir, "custom.jpg"));
+      File draft = File.createTempFile("cover-", ".jpg", c.getCacheDir());
+      try {
+        save(bmp, draft);
+        return draft;
+      } catch (Exception e) {
+        draft.delete();
+        throw e;
+      }
     }
   }
 }

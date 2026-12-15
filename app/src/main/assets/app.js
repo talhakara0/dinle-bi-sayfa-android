@@ -97,10 +97,10 @@ function cover(b) {
       '<span class="cover"><img alt="' +
       esc(b.title) +
       '" src="/' +
-      b.id +
-      "/" +
-      b.cover +
-      ".jpg?v=3-" +
+      (b.cover === "custom" && b.coverDraft
+        ? b.coverDraft
+        : b.id + "/" + (b.cover === "custom" && b.alternateCover ? "custom2" : b.cover) + ".jpg") +
+      "?v=3-" +
       (b.revision || 0) +
       '"></span>'
     );
@@ -325,6 +325,7 @@ function show(key, title, html) {
   paint();
 }
 function closeSheet() {
+  if (modal === "edit" && draft.coverDraft) N.discardCover(draft.coverDraft);
   modal = "";
   $("main").removeAttribute("inert");
   $("#modal").innerHTML = "";
@@ -397,10 +398,11 @@ function form() {
   for (const k of ["title", "author", "collection", "cover"])
     draft[k] = $("#" + k).value.trim();
 }
-function customReady(id) {
-  if (modal !== "edit" || draft.id !== id) return;
+function customReady(id, coverDraft) {
+  if (modal !== "edit" || draft.id !== id) return N.discardCover(coverDraft);
+  if (draft.coverDraft) N.discardCover(draft.coverDraft);
   form();
-  edit({ ...draft, custom: true, cover: "custom", revision: Date.now() });
+  edit({ ...draft, custom: true, cover: "custom", coverDraft, revision: Date.now() });
 }
 function saveBook(b) {
   if (!N.save(b.id, JSON.stringify(b))) { refresh(); return false; }
