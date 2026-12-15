@@ -1,0 +1,13 @@
+INSTRUMENTATION_RESULT: check1=startup
+INSTRUMENTATION_RESULT: check10=gallery preview
+INSTRUMENTATION_RESULT: check11=cover persisted
+INSTRUMENTATION_RESULT: check12=library cover
+INSTRUMENTATION_RESULT: check2=new cover preview
+INSTRUMENTATION_RESULT: check3=custom cover saved
+INSTRUMENTATION_RESULT: check4=new cover preview
+INSTRUMENTATION_RESULT: check5=discard leaves original cover intact
+INSTRUMENTATION_RESULT: check6=new cover preview
+INSTRUMENTATION_RESULT: check7=replace old cover after saving
+INSTRUMENTATION_RESULT: check8=reloaded saved cover
+INSTRUMENTATION_RESULT: check9=system picker filename
+INSTRUMENTATION_CODE: -1

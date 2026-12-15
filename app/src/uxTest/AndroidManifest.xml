@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+ <application android:label="Dinle · Arayüz Testi" tools:replace="android:label">
+   <provider android:name="dev.dinlebi.Fixture" android:authorities="${applicationId}.fixture" android:exported="false"/>
+ </application>
+ <instrumentation android:name="dev.dinlebi.UxTest" android:targetPackage="${applicationId}"/>
+ <instrumentation android:name="dev.dinlebi.DeviceTest" android:targetPackage="${applicationId}"/>
+</manifest>

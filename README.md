@@ -83,3 +83,30 @@ W888 ölçümleri tests/W888-DFKI-0.4.1.txt içinde. Sessiz BufferTest yalnız t
 ```sh
 adb shell am instrument -w -e book KITAP_SHA256 dev.dinlebi.dfki/dev.dinlebi.BufferTest
 ```
+
+## 0.4.2 · PDF ve ilk kullanım
+
+PDF tek geçişte işlenir. Gösterge dosya açma, sayfa çözümleme, bölüm ve kapak hazırlığı ile kaydı kapsar. Çoklu seçimde her dosya eşit pay alır. Yüzde süre tahmini değildir. Kitap kaydı tamamlandığında görünür. İptal tamamlanan kitaplara dokunmaz.
+
+Aşağıdaki test paketi dev.dinlebi.dfki.uxtest kimliğiyle ayrı kurulur. Üretilen örnek PDF’leri ve test ayarlarını her koşuda yeniler. Belge seçici çağrısını yakalayıp örnek belge döndürür. Fiziksel cihazda ses çıkışını sıfırlayarak DFKI oynatmasını kontrol eder. Yalnız bu test paketinde Supertonic ağırlıkları hariç tutulur. Asıl telefon paketini üretirken -PuxTest kullanma.
+
+```sh
+./gradlew :app:assembleDebug -PuxTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am instrument -w dev.dinlebi.dfki.uxtest/dev.dinlebi.UxTest
+```
+
+W888 kontrol sonuçları ve örnek ekranlar tests/ux-0.4.2/ içinde. Gerçek mikrofon, galeri izni, kulaklık, uzun süreli ekran kilidi ve sistem dosya seçicisinin içindeki gezinme bu testin kapsamı dışında.
+
+## 0.4.3 · Kilit ekranı ve kapaklar
+
+Android arka plandaki WebView işlemini kapattığında Reader çalmayı sürdürür. Ekrana dönüldüğünde arayüz tekrar açılır. Kapak önizlemeleri geçici dosyadır. Kaydet, yeni görseli ayrı bir dosyaya yazar ve kitap bilgileri kaydedilince eski kapağı kaldırır. Ortam oturumu hızlı ileri ve geri komutlarını da bildirir.
+
+Ayrı test paketinde aşağıdaki iki koşuyu kullan. Galeri testi İndirilenler’de Kurk-Mantolu-Madonna-kapak.jpg dosyasını arar. Sadece üretilen kapaklarla denemek için gallery yerine cover kullan. Oynatma testi için yeni bir test kitaplığı kullan. DinleDevice günlüğünde LOCK_READY göründüğünde ekranı kapat, WAKE_READY göründüğünde aç. Android 10 ve üstünde, test arayüz işlemini 15. saniyede bilerek kapatır.
+
+```sh
+adb shell am instrument -w -e mode play dev.dinlebi.dfki.uxtest/dev.dinlebi.DeviceTest
+adb shell am instrument -w -e mode gallery dev.dinlebi.dfki.uxtest/dev.dinlebi.DeviceTest
+```
+
+W888 sonuçları tests/ux-0.4.3/ içinde. 60 sayfalık örnekte 1,5× sessiz oynatma 10 dakikada 94 parça ilerledi. Yaklaşık 450 ms aralıklarla alınan örneklerde sabit konum gözlenmedi. bufferSamplesMs örnekleme aralıklarının toplamıdır ve duyulan boşluk süresini ölçmez. Kulaklık düğmesi Android medya oturumu üzerinden, bağlantı kesilmesi alıcı doğrudan çağrılarak sınandı. Fiziksel aksesuar kullanılmadı.

@@ -9,7 +9,7 @@ android {
         versionCode 3
         versionName '0.3.0'
     }
-    buildTypes { debug { applicationIdSuffix ".dfki"; ndk { abiFilters 'arm64-v8a' } } }
+    buildTypes { debug { applicationIdSuffix (project.hasProperty("uxTest") ? ".dfki.uxtest" : ".dfki"); ndk { abiFilters 'arm64-v8a' } } }
     sourceSets { main { assets.srcDir "$rootDir/licenses" } }
     packaging { jniLibs.pickFirsts += ['lib/x86/libonnxruntime.so', 'lib/x86_64/libonnxruntime.so'] }
     androidResources { noCompress += ['onnx'] }
@@ -23,4 +23,10 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+}
+
+if (project.hasProperty("uxTest")) {
+    android.androidResources.ignoreAssetsPattern = "s3"
+    android.sourceSets.debug.java.srcDir("src/uxTest/java")
+    android.sourceSets.debug.manifest.srcFile("src/uxTest/AndroidManifest.xml")
 }
